@@ -118,9 +118,10 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
   }
   const cola = getColaPendiente();
   cola.push({
-    id: `sync_${Date.now()}`,
+    id: `sync_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     sheetName: hoja,
     action: "add",
+    recordId: registros[0].ID,
     values: valores,
   });
   localStorage.setItem(CLAVE_COLA, JSON.stringify(cola));
@@ -352,52 +353,47 @@ export const getColaPendiente = () => {
   }
 };
 
-export const sincronizarCola = async () => {
+const enviarCola = async () => {
   const url = getUrlScript();
   if (!url || !navigator.onLine) {
-    return {
-      synced: 0,
-    };
+    return { synced: 0 };
   }
   const cola = getColaPendiente();
-  if (cola.length === 0) {
-    return {
-      synced: 0,
-    };
-  }
-  const restantes = [];
   let enviados = 0;
   for (const item of cola) {
     try {
-      if (
-        (
-          await fetch(url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "text/plain;charset=utf-8",
-            },
-            body: JSON.stringify({
-              sheet: item.sheetName,
-              values: item.values,
-            }),
-          })
-        ).ok
-      ) {
+      const respuesta = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          sheet: item.sheetName,
+          id: item.recordId,
+          values: item.values,
+        }),
+      });
+      if (respuesta.ok) {
         enviados++;
-      } else {
-        restantes.push(item);
+        // Se relee la cola: pudo sumarse otro registro mientras se enviaba este.
+        localStorage.setItem(
+          CLAVE_COLA,
+          JSON.stringify(getColaPendiente().filter((p) => p.id !== item.id)),
+        );
       }
     } catch {
-      restantes.push(item);
+      // Queda en la cola para el próximo intento.
     }
   }
-  localStorage.setItem(CLAVE_COLA, JSON.stringify(restantes));
-  return {
-    synced: enviados,
-    remaining: restantes.length,
-  };
+  return { synced: enviados, remaining: getColaPendiente().length };
 };
-
+// Un solo envío a la vez. Si hay uno en curso se espera ese, porque dos envíos
+// en paralelo mandan los mismos registros y los duplican en la planilla.
+let envioEnCurso = null;
+export const sincronizarCola = () => {
+  envioEnCurso ??= enviarCola().finally(() => {
+    envioEnCurso = null;
+  });
+  return envioEnCurso;
+};
 export const recrearPlanilla = async () => {
   const url = getUrlScript();
   if (!url || !navigator.onLine) {

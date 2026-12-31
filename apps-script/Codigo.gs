@@ -25,7 +25,7 @@ function doPost(e) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     let sheet = ss.getSheetByName(sheetName) || ss.insertSheet(sheetName);
     if (body.values && Array.isArray(body.values)) {
-      const rowValues = body.values;
+      const rowValues = prepararFila(sheet, body);
       const targetId = String(rowValues[0] || '').trim();
       const allData = sheet.getDataRange().getValues();
       let rowIndexFound = -1;
@@ -49,26 +49,27 @@ function doPost(e) {
     return jsonResponse({ status: 'success' });
   } catch (err) { return jsonResponse({ status: 'error', message: err.toString() }); }
 }
+// La app manda Gastos e Ingresos sin ID en values, y el ID aparte. Si la hoja
+// tiene columna ID se agrega adelante, para que nada quede corrido.
+function prepararFila(sheet, body) {
+  const headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  const row = body.values.slice();
+  if (body.sheet !== 'Prestamos' && headers[0] === 'ID' && body.id) row.unshift(body.id);
+  ['Monto', 'Monto Total', 'Saldo Pendiente'].forEach(function(nombre) {
+    const i = headers.indexOf(nombre);
+    if (i >= 0 && row[i] !== '' && !isNaN(Number(row[i]))) row[i] = Number(row[i]);
+  });
+  return row;
+}
+// Las planillas configuradas en español separan los argumentos con punto y coma.
+function ponerFormula(celda, formula) {
+  celda.setFormula(formula);
+  SpreadsheetApp.flush();
+  if (celda.getDisplayValue() === '#ERROR!') celda.setFormula(formula.replace(/,/g, ';'));
+}
 function jsonResponse(d) { return ContentService.createTextOutput(JSON.stringify(d)).setMimeType(ContentService.MimeType.JSON); }
 function inicializarEstructuraCompleta() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let dashboard = ss.getSheetByName('📊 Resumen');
-  if (!dashboard) {
-    dashboard = ss.insertSheet('📊 Resumen', 0);
-    dashboard.setTabColor('#2563eb');
-    dashboard.getRange('A1:B1').merge().setValue('📊 PANEL DE CONTROL - FINANZAS').setFontWeight('bold').setFontSize(13).setFontColor('#ffffff').setBackground('#1e3a8a').setHorizontalAlignment('center');
-    dashboard.getRange('A3:B3').setValues([['MÉTRICA', 'TOTAL ($)']]).setFontWeight('bold').setBackground('#334155').setFontColor('#ffffff');
-    dashboard.getRange('A4:B7').setValues([
-      ['💰 Total Ingresos', '=IFERROR(SUM(Ingresos!E2:E), 0)'],
-      ['💸 Total Gastos', '=IFERROR(SUM(Gastos!E2:E), 0)'],
-      ['🟢 Me deben (Presté)', '=IFERROR(SUMIFS(Prestamos!G2:G, Prestamos!C2:C, "*Dado*"), 0)'],
-      ['🔴 Yo debo (Prestaron)', '=IFERROR(SUMIFS(Prestamos!G2:G, Prestamos!C2:C, "*Recibido*"), 0)']
-    ]).setFontSize(11);
-    dashboard.getRange('A9:B9').setValues([['💵 DISPONIBLE NETO', '=B4-B5+B6-B7']]).setFontWeight('bold').setFontSize(12).setBackground('#052e16').setFontColor('#4ade80');
-    dashboard.getRange('B4:B9').setNumberFormat('$#,##0.00');
-    dashboard.setColumnWidth(1, 240);
-    dashboard.setColumnWidth(2, 160);
-  }
   let prestamos = ss.getSheetByName('Prestamos');
   if (!prestamos) {
     prestamos = ss.insertSheet('Prestamos', 1);
@@ -95,5 +96,22 @@ function inicializarEstructuraCompleta() {
     ingresos.appendRow(h);
     ingresos.getRange(1, 1, 1, h.length).setFontWeight('bold').setFontColor('#fff').setBackground('#92400e').setHorizontalAlignment('center');
     ingresos.setFrozenRows(1);
+  }
+  let dashboard = ss.getSheetByName('📊 Resumen');
+  if (!dashboard) {
+    dashboard = ss.insertSheet('📊 Resumen', 0);
+    dashboard.setTabColor('#2563eb');
+    dashboard.getRange('A1:B1').merge().setValue('📊 PANEL DE CONTROL - FINANZAS').setFontWeight('bold').setFontSize(13).setFontColor('#ffffff').setBackground('#1e3a8a').setHorizontalAlignment('center');
+    dashboard.getRange('A3:B3').setValues([['MÉTRICA', 'TOTAL ($)']]).setFontWeight('bold').setBackground('#334155').setFontColor('#ffffff');
+    dashboard.getRange('A4:A7').setValues([['💰 Total Ingresos'], ['💸 Total Gastos'], ['🟢 Me deben (Presté)'], ['🔴 Yo debo (Prestaron)']]);
+    ponerFormula(dashboard.getRange('B4'), '=IFERROR(SUM(Ingresos!E2:E), 0)');
+    ponerFormula(dashboard.getRange('B5'), '=IFERROR(SUM(Gastos!E2:E), 0)');
+    ponerFormula(dashboard.getRange('B6'), '=IFERROR(SUMIFS(Prestamos!G2:G, Prestamos!C2:C, "*Dado*"), 0)');
+    ponerFormula(dashboard.getRange('B7'), '=IFERROR(SUMIFS(Prestamos!G2:G, Prestamos!C2:C, "*Recibido*"), 0)');
+    dashboard.getRange('A4:B7').setFontSize(11);
+    dashboard.getRange('A9:B9').setValues([['💵 DISPONIBLE NETO', '=B4-B5+B6-B7']]).setFontWeight('bold').setFontSize(12).setBackground('#052e16').setFontColor('#4ade80');
+    dashboard.getRange('B4:B9').setNumberFormat('$#,##0.00');
+    dashboard.setColumnWidth(1, 240);
+    dashboard.setColumnWidth(2, 160);
   }
 }

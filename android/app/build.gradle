@@ -17,6 +17,12 @@ android {
         }
     }
     buildTypes {
+        // Se instala al lado de la app real, sin reemplazarla.
+        prueba {
+            initWith debug
+            applicationIdSuffix ".prueba"
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

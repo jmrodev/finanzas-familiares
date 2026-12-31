@@ -24,6 +24,8 @@ export const auth = getAuth(app);
 
 export const db = getFirestore(app);
 
+// La versión de prueba no escribe en Firestore.
+const SIN_NUBE = import.meta.env.MODE === "prueba";
 const CLAVE_SESION = "ff_firebase_user_session";
 
 export const getUsuarioSesion = () => {
@@ -44,6 +46,7 @@ export const setUsuarioSesion = (usuario) => {
 };
 
 export const guardarEnFirestore = async (coleccion, registro) => {
+  if (SIN_NUBE) return;
   const usuario = getUsuarioSesion();
   const userId = usuario?.uid || usuario?.email || "default_user";
   const docId = registro.ID || registro.id || `doc_${Date.now()}`;
@@ -121,6 +124,7 @@ export const descargarDeFirestore = async () => {
 };
 
 export const eliminarDeFirestore = async (coleccion, id) => {
+  if (SIN_NUBE) return;
   const usuario = getUsuarioSesion();
   const userId = usuario?.uid || usuario?.email || "default_user";
   try {
