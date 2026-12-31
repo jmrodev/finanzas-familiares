@@ -11,11 +11,12 @@ import {
   Wallet,
 } from "lucide-react";
 import {
-  getUrlScript,
   getColaPendiente,
   sincronizarCola,
   refrescarPlanilla,
+  alCambiarDatos,
 } from "./services/datos";
+import { alCambiarNube, getEstadoNube } from "./services/nube";
 import { confirmarConHuella } from "./services/biometria";
 import PanelResumen from "./components/PanelResumen";
 import Prestamos from "./components/Prestamos";
@@ -38,6 +39,7 @@ function App() {
   const [pendientes, setPendientes] = useState(0);
   const [sincronizando, setSincronizando] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
   // `destino` le dice a Préstamos qué préstamo abrir o si empezar uno nuevo.
@@ -85,6 +87,13 @@ function App() {
       }
     });
     actualizarPendientes();
+    const dejarDeEscuchar = [
+      alCambiarDatos(refrescar),
+      alCambiarNube(() => {
+        setNube(getEstadoNube());
+        actualizarPendientes();
+      }),
+    ];
     const alConectar = () => {
       setOnline(true);
       sincronizar();
@@ -101,6 +110,7 @@ function App() {
       }
     }, 15000);
     return () => {
+      dejarDeEscuchar.forEach((dejar) => dejar());
       window.removeEventListener("online", alConectar);
       window.removeEventListener("offline", alDesconectar);
       clearInterval(intervalo);
@@ -120,10 +130,17 @@ function App() {
       </div>
     );
   }
+  const sinNube =
+    !!nube.error || ["reconectar", "otra-cuenta"].includes(nube.modo);
   const estado = [
-    getUrlScript() ? "Planilla conectada" : "Guardado en este celular",
+    nube.modo === "celular"
+      ? "Solo en este celular"
+      : sinNube
+        ? "Sin guardar en la nube"
+        : pendientes > 0 || nube.modo === "conectando"
+          ? "Guardando en la nube"
+          : "Todo guardado",
     !online && "sin internet",
-    pendientes > 0 && `${pendientes} sin enviar`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -132,7 +149,7 @@ function App() {
       <header className="encabezado">
         <div>
           <h1>Finanzas Familiares</h1>
-          <p className={!online || pendientes > 0 ? "atencion" : ""}>
+          <p className={!online || sinNube ? "atencion" : ""}>
             {sincronizando ? "Sincronizando..." : estado}
           </p>
         </div>
@@ -179,10 +196,18 @@ function App() {
           />
         )}
         {pestana === "prestamos" && (
-          <Prestamos destino={destino} onDataChanged={refrescar} />
+          <Prestamos
+            destino={destino}
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+          />
         )}
-        {pestana === "ingresos" && <Ingresos onDataChanged={refrescar} />}
-        {pestana === "gastos" && <Gastos onDataChanged={refrescar} />}
+        {pestana === "ingresos" && (
+          <Ingresos refreshKey={refreshKey} onDataChanged={refrescar} />
+        )}
+        {pestana === "gastos" && (
+          <Gastos refreshKey={refreshKey} onDataChanged={refrescar} />
+        )}
       </main>
       <nav className="pestanas">
         {PESTANAS.map(([clave, nombre, Icono]) => (

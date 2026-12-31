@@ -118,6 +118,17 @@ textarea {
   color: #fff;
   background: var(--primary);
 }
+.btn-archivo input {
+  position: absolute;
+  width: 1px;
+  min-height: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+}
+.btn-archivo:focus-within {
+  outline: 2px solid var(--acento);
+}
 .btn-peligro {
   color: var(--sale);
 }

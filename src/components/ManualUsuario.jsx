@@ -46,8 +46,9 @@ const SECCIONES = [
     "Nube y planilla",
     [
       "La app funciona sin internet.",
-      "En Ajustes podés conectar tu cuenta de Google para tener un respaldo en la nube.",
-      "También podés vincular una planilla de Google Sheets.",
+      "Con tu cuenta de Google conectada, tus datos se guardan en Firebase. El celular tiene una copia.",
+      "La planilla de Google Sheets es una copia para consultar: lo que cambies ahí no vuelve a la app.",
+      "Con Guardar respaldo, en Ajustes, armás un archivo con todo para guardarlo donde quieras.",
       "Con el botón de refrescar, arriba, se envía lo que esté pendiente.",
     ],
   ],

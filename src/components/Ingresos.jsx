@@ -43,7 +43,7 @@ const ICONOS = [
   ["Préstamo", HandCoins],
 ];
 
-const Ingresos = ({ onDataChanged }) => {
+const Ingresos = ({ refreshKey, onDataChanged }) => {
   const [ingresos, setIngresos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -59,7 +59,6 @@ const Ingresos = ({ onDataChanged }) => {
   });
   const cargarIngresos = async () => {
     try {
-      setCargando(true);
       const datos = await leerRegistros("Ingresos");
       setIngresos(datos);
     } catch (ae) {
@@ -70,7 +69,7 @@ const Ingresos = ({ onDataChanged }) => {
   };
   useEffect(() => {
     cargarIngresos();
-  }, []);
+  }, [refreshKey]);
   const abrirNuevo = () => {
     setIngresoEditando(null);
     setForm({

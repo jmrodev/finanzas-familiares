@@ -32,6 +32,7 @@ import {
   generarCuotas,
   vencimientoEnUnMes,
 } from "../utils/cuotas";
+import { nuevoId } from "../utils/fusion";
 import { formatearFecha } from "../utils/fecha";
 import { formatearMonto } from "../utils/formato";
 import {
@@ -46,7 +47,7 @@ import {
 import { diasHasta, textoVencimiento, urgencia } from "../utils/vencimientos";
 import { Campo, Hoja, Opciones, Vacio } from "./comunes";
 
-const Prestamos = ({ destino = {}, onDataChanged }) => {
+const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
   const [prestamos, setPrestamos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -77,7 +78,6 @@ const Prestamos = ({ destino = {}, onDataChanged }) => {
   const [formOriginal, setFormOriginal] = useState(null);
   const cargarPrestamos = async () => {
     try {
-      setCargando(true);
       const datos = await leerRegistros("Prestamos");
       setPrestamos(datos);
     } catch (error) {
@@ -88,7 +88,7 @@ const Prestamos = ({ destino = {}, onDataChanged }) => {
   };
   useEffect(() => {
     cargarPrestamos();
-  }, []);
+  }, [refreshKey]);
   useEffect(() => {
     if (!cargando) {
       tarjetaDestino.current?.scrollIntoView({ block: "start" });
@@ -294,7 +294,7 @@ const Prestamos = ({ destino = {}, onDataChanged }) => {
             form.fechaPrimerVencimiento,
             form.frecuencia,
           );
-          const id = `P-${Date.now().toString().slice(-4)}`;
+          const id = nuevoId("Prestamos");
           await agregarRegistro(
             "Prestamos",
             [

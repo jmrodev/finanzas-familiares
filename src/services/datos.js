@@ -1,4 +1,18 @@
-import { guardarEnFirestore, eliminarDeFirestore } from "./firebase";
+import {
+  asegurarIds,
+  estaPendiente,
+  fusionar,
+  marcarCambio,
+  nuevoId,
+  sumarRespaldo,
+} from "../utils/fusion.js";
+import { guardar, guardarFotos, leer, leerFoto, sumar } from "./almacen.js";
+import { hayCuenta, sincronizarNube } from "./nube.js";
+import { enviarCopia } from "./planilla.js";
+
+// Firebase es la fuente principal. Lo que está en el celular es la copia de
+// trabajo: se escribe primero acá, funciona sin conexión y después se sube.
+export const HOJAS = ["Prestamos", "Gastos", "Ingresos"];
 
 const CLAVE_PRESTAMOS = "ff_local_db_prestamos";
 
@@ -6,20 +20,21 @@ const CLAVE_GASTOS = "ff_local_db_gastos";
 
 const CLAVE_INGRESOS = "ff_local_db_ingresos";
 
-const CLAVE_COLA = "ff_local_pending_queue";
+// Cola de la app original. Sus registros ya están en las listas de arriba.
+const CLAVE_COLA_VIEJA = "ff_local_pending_queue";
+
+const CLAVE_VERSION = "ff_datos_version";
 
 const CLAVE_URL_SCRIPT = "ff_config_script_url";
 
-const URL_SCRIPT_POR_DEFECTO = import.meta.env.VITE_SCRIPT_URL || "";
+const URL_SCRIPT_POR_DEFECTO = import.meta.env?.VITE_SCRIPT_URL || "";
 
 export const getUrlScript = () =>
-  localStorage.getItem(CLAVE_URL_SCRIPT) || URL_SCRIPT_POR_DEFECTO;
+  localStorage.getItem(CLAVE_URL_SCRIPT) ?? URL_SCRIPT_POR_DEFECTO;
 
+// Vacía significa desconectada, aunque haya una por defecto.
 export const setUrlScript = (url) => {
-  localStorage.setItem(
-    CLAVE_URL_SCRIPT,
-    (url || URL_SCRIPT_POR_DEFECTO).trim(),
-  );
+  localStorage.setItem(CLAVE_URL_SCRIPT, (url || "").trim());
 };
 
 export const claveDeHoja = (hoja) =>
@@ -29,35 +44,99 @@ export const claveDeHoja = (hoja) =>
       ? CLAVE_INGRESOS
       : CLAVE_GASTOS;
 
-export const leerRegistros = async (hoja) => {
-  const clave = claveDeHoja(hoja);
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  const esValido = (registro) =>
-    !registro || typeof registro != "object"
-      ? false
-      : hoja === "Prestamos"
-        ? !!registro["Familiar/Persona"] ||
-          !!registro.Familiar ||
-          !!registro.Persona ||
-          (!!registro.Monto && !!(parseFloat(registro.Monto) > 0)) ||
-          (!!registro["Monto Total"] &&
-            !!(parseFloat(registro["Monto Total"]) > 0))
-        : hoja === "Gastos" || hoja === "Ingresos"
-          ? (!!registro.Monto && !!(parseFloat(registro.Monto) > 0)) ||
-            !!registro.Detalle ||
-            !!registro.Categoría ||
-            !!registro.Categoria
-          : true;
-  registros = registros.filter(esValido);
-  return registros;
+const oyentes = new Set();
+// Avisa cuando cambian los datos por algo que no hizo esta pantalla: llegó un
+// cambio de Firebase, una foto o un respaldo. Devuelve la función para dejar de
+// escuchar.
+export const alCambiarDatos = (oyente) => {
+  oyentes.add(oyente);
+  return () => oyentes.delete(oyente);
+};
+export const avisarCambioDeDatos = () => oyentes.forEach((oyente) => oyente());
+
+// Todos los registros, también los borrados. Es para sincronizar.
+export const leerTodo = (hoja) =>
+  JSON.parse(localStorage.getItem(claveDeHoja(hoja)) || "[]");
+
+export const guardarTodo = (hoja, registros) =>
+  localStorage.setItem(claveDeHoja(hoja), JSON.stringify(registros));
+
+// Pasa las fotos de un gasto a IndexedDB y deja en el registro solo sus ids.
+export const separarFotos = async (registro) => {
+  const { ticketFotos, ticketBase64, ...resto } = registro;
+  let fotos = [ticketFotos, ticketBase64].flat().filter(Boolean);
+  if (String(resto.Ticket || "").startsWith("data:image")) {
+    fotos.push(resto.Ticket);
+    resto.Ticket = "📸 1 foto adjunta";
+  }
+  if (fotos.length === 0) return resto;
+  const ids = await guardarFotos(fotos);
+  return { ...resto, _fotos: [...new Set([...(resto._fotos || []), ...ids])] };
+};
+
+let preparacion;
+// La primera vez que corre esta versión: guarda los datos tal como estaban, les
+// da ID a los que no tienen y saca las fotos de localStorage.
+export const prepararDatos = () => {
+  preparacion ??= (async () => {
+    if (localStorage.getItem(CLAVE_VERSION) === "2") return;
+    const original = {};
+    for (const clave of [...HOJAS.map(claveDeHoja), CLAVE_COLA_VIEJA]) {
+      const valor = localStorage.getItem(clave);
+      if (valor) original[clave] = valor;
+    }
+    if (Object.keys(original).length > 0 && !(await leer("original"))) {
+      await guardar("original", original);
+    }
+    for (const hoja of HOJAS) {
+      const registros = asegurarIds(leerTodo(hoja), hoja);
+      guardarTodo(hoja, await Promise.all(registros.map(separarFotos)));
+    }
+    localStorage.removeItem(CLAVE_COLA_VIEJA);
+    localStorage.setItem(CLAVE_VERSION, "2");
+  })().catch((error) => {
+    preparacion = undefined;
+    throw error;
+  });
+  return preparacion;
+};
+
+const esValido = (hoja, registro) =>
+  !registro || typeof registro != "object" || registro._borrado
+    ? false
+    : hoja === "Prestamos"
+      ? !!registro["Familiar/Persona"] ||
+        !!registro.Familiar ||
+        !!registro.Persona ||
+        parseFloat(registro.Monto) > 0 ||
+        parseFloat(registro["Monto Total"]) > 0
+      : parseFloat(registro.Monto) > 0 ||
+        !!registro.Detalle ||
+        !!registro.Categoría ||
+        !!registro.Categoria;
+
+// Las fotos solo se cargan si se piden, porque pesan.
+export const leerRegistros = async (hoja, { fotos = false } = {}) => {
+  await prepararDatos();
+  const registros = leerTodo(hoja).filter((r) => esValido(hoja, r));
+  if (!fotos) return registros;
+  return Promise.all(
+    registros.map(async (registro) =>
+      registro._fotos?.length
+        ? {
+            ...registro,
+            ticketFotos: (
+              await Promise.all(registro._fotos.map(leerFoto))
+            ).filter(Boolean),
+          }
+        : registro,
+    ),
+  );
 };
 
 export const agregarRegistro = async (hoja, valores, extra = null) => {
-  const clave = claveDeHoja(hoja);
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  const nuevoId = `${hoja.slice(0, 1).toUpperCase()}-${Date.now()}`;
+  await prepararDatos();
+  let nuevo;
   if (hoja === "Prestamos") {
     let cuotas = [];
     if (Array.isArray(extra)) {
@@ -70,8 +149,8 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
         cuotas = [];
       }
     }
-    registros.unshift({
-      ID: valores[0] || nuevoId,
+    nuevo = {
+      ID: valores[0] || nuevoId(hoja),
       Fecha: valores[1],
       Tipo: valores[2],
       "Familiar/Persona": valores[3],
@@ -81,11 +160,10 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
       Estado: valores[7],
       Observaciones: valores[8],
       Cuotas: cuotas,
-      _local: true,
-    });
+    };
   } else if (hoja === "Gastos") {
-    registros.unshift({
-      ID: nuevoId,
+    nuevo = {
+      ID: nuevoId(hoja),
       Fecha: valores[0],
       Categoría: valores[1],
       Detalle: valores[2],
@@ -94,37 +172,20 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
       "Medio de Pago": valores[5],
       Ticket: valores[6] || "-",
       ticketFotos: Array.isArray(extra) ? extra : extra ? [extra] : [],
-      _local: true,
-    });
+    };
   } else if (hoja === "Ingresos") {
-    registros.unshift({
-      ID: nuevoId,
+    nuevo = {
+      ID: nuevoId(hoja),
       Fecha: valores[0],
       Categoría: valores[1],
       Detalle: valores[2],
       Monto: valores[3],
       "Recibido por": valores[4],
       "Medio de Pago": valores[5],
-      _local: true,
-    });
+    };
   }
-  localStorage.setItem(clave, JSON.stringify(registros));
-  if (hoja === "Prestamos") {
-    guardarEnFirestore("prestamos", registros[0]);
-  } else if (hoja === "Gastos") {
-    guardarEnFirestore("gastos", registros[0]);
-  } else if (hoja === "Ingresos") {
-    guardarEnFirestore("ingresos", registros[0]);
-  }
-  const cola = getColaPendiente();
-  cola.push({
-    id: `sync_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    sheetName: hoja,
-    action: "add",
-    recordId: registros[0].ID,
-    values: valores,
-  });
-  localStorage.setItem(CLAVE_COLA, JSON.stringify(cola));
+  nuevo = marcarCambio(await separarFotos(nuevo));
+  guardarTodo(hoja, [nuevo, ...leerTodo(hoja)]);
   sincronizarCola();
   return {
     success: true,
@@ -138,9 +199,8 @@ export const pagarCuota = async (
   fechaPago = new Date().toISOString().split("T")[0],
   medioPago = "Efectivo",
 ) => {
-  const clave = CLAVE_PRESTAMOS;
-  const guardado = localStorage.getItem(clave);
-  let prestamos = guardado ? JSON.parse(guardado) : [];
+  await prepararDatos();
+  const prestamos = leerTodo("Prestamos");
   const indice = prestamos.findIndex((p) => p.ID === prestamoId);
   if (indice === -1) {
     throw new Error("Préstamo no encontrado");
@@ -184,13 +244,13 @@ export const pagarCuota = async (
       : pendientes.length < cuotas.length
         ? "Parcial"
         : "Pendiente";
-  prestamos[indice] = {
+  prestamos[indice] = marcarCambio({
     ...prestamo,
     "Saldo Pendiente": String(nuevoSaldo),
     Estado: nuevoEstado,
     Cuotas: cuotas,
-  };
-  localStorage.setItem(clave, JSON.stringify(prestamos));
+  });
+  guardarTodo("Prestamos", prestamos);
   const esDado =
     String(prestamo.Tipo || prestamo["Tipo (Dado/Recibido)"] || "")
       .toLowerCase()
@@ -231,243 +291,170 @@ export const pagarCuota = async (
   };
 };
 
-export const actualizarPrestamo = async (id, cambios) => {
-  const clave = CLAVE_PRESTAMOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  let actualizado = null;
-  registros = registros.map((registro) =>
-    registro.ID === id
-      ? ((actualizado = {
-          ...registro,
-          ...cambios,
-        }),
-        actualizado)
-      : registro,
-  );
-  localStorage.setItem(clave, JSON.stringify(registros));
-  if (actualizado) {
-    guardarEnFirestore("prestamos", actualizado);
+const actualizar = async (hoja, id, cambios) => {
+  await prepararDatos();
+  let nuevos = cambios;
+  if (cambios.ticketFotos) {
+    // Una foto que todavía no se bajó no se ve en el formulario: se conserva.
+    const { _fotos = [] } = leerTodo(hoja).find((r) => r.ID === id) || {};
+    const sinBajar = [];
+    for (const foto of _fotos) {
+      if (!(await leerFoto(foto))) sinBajar.push(foto);
+    }
+    const { ticketFotos, ...resto } = cambios;
+    nuevos = {
+      ...resto,
+      _fotos: [...sinBajar, ...(await guardarFotos(ticketFotos))],
+    };
   }
-  return {
-    success: true,
-  };
+  guardarTodo(
+    hoja,
+    leerTodo(hoja).map((registro) =>
+      registro.ID === id ? marcarCambio({ ...registro, ...nuevos }) : registro,
+    ),
+  );
+  sincronizarCola();
+  return { success: true };
 };
 
-export const actualizarGasto = async (id, cambios) => {
-  const clave = CLAVE_GASTOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  let actualizado = null;
-  registros = registros.map((registro, indice) =>
-    registro.ID === id || indice === id
-      ? ((actualizado = {
-          ...registro,
-          ...cambios,
-        }),
-        actualizado)
-      : registro,
-  );
-  localStorage.setItem(clave, JSON.stringify(registros));
-  if (actualizado) {
-    guardarEnFirestore("gastos", actualizado);
+export const actualizarPrestamo = (id, cambios) =>
+  actualizar("Prestamos", id, cambios);
+export const actualizarGasto = (id, cambios) =>
+  actualizar("Gastos", id, cambios);
+export const actualizarIngreso = (id, cambios) =>
+  actualizar("Ingresos", id, cambios);
+
+// Queda marcado como borrado, para que el borrado llegue a Firebase y a los
+// otros celulares en vez de reaparecer.
+const eliminar = (hoja, id) => actualizar(hoja, id, { _borrado: true });
+export const eliminarPrestamo = (id) => eliminar("Prestamos", id);
+export const eliminarGasto = (id) => eliminar("Gastos", id);
+export const eliminarIngreso = (id) => eliminar("Ingresos", id);
+
+// Une lo que llegó de Firebase con lo del celular. Si había dos versiones
+// distintas de un registro, la que no queda se guarda en "descartados".
+export const recibirDeFirebase = async (hoja, remotos) => {
+  await prepararDatos();
+  const listos = await Promise.all(remotos.map(separarFotos));
+  for (;;) {
+    const antes = localStorage.getItem(claveDeHoja(hoja)) || "[]";
+    const { registros, descartados } = fusionar(JSON.parse(antes), listos);
+    const despues = JSON.stringify(registros);
+    if (despues === antes) return;
+    // Primero se guarda lo que se va a reemplazar. Si mientras tanto cambió algo
+    // en el celular, se une de nuevo con eso.
+    await guardarDescartados(hoja, descartados);
+    if ((localStorage.getItem(claveDeHoja(hoja)) || "[]") !== antes) continue;
+    localStorage.setItem(claveDeHoja(hoja), despues);
+    avisarCambioDeDatos();
+    return;
   }
-  return {
-    success: true,
-  };
 };
 
-export const actualizarIngreso = async (id, cambios) => {
-  const clave = CLAVE_INGRESOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  let actualizado = null;
-  registros = registros.map((registro, indice) =>
-    registro.ID === id || indice === id
-      ? ((actualizado = {
-          ...registro,
-          ...cambios,
-        }),
-        actualizado)
-      : registro,
+export const guardarDescartados = (hoja, descartados) =>
+  sumar(
+    "descartados",
+    descartados.map((registro) => ({
+      hoja,
+      fecha: new Date().toISOString(),
+      registro,
+    })),
   );
-  localStorage.setItem(clave, JSON.stringify(registros));
-  if (actualizado) {
-    guardarEnFirestore("ingresos", actualizado);
+
+// Se subió la versión con esa fecha. Si mientras tanto cambió, sigue pendiente.
+export const marcarSubido = (hoja, id, fecha) =>
+  guardarTodo(
+    hoja,
+    leerTodo(hoja).map((registro) =>
+      registro.ID === id && registro._updatedAt === fecha
+        ? { ...registro, _subido: fecha }
+        : registro,
+    ),
+  );
+
+export const getPendientes = () =>
+  HOJAS.flatMap((hoja) =>
+    leerTodo(hoja)
+      .filter(estaPendiente)
+      .map((registro) => ({ hoja, registro })),
+  );
+
+const CLAVES_RESPALDO = {
+  Prestamos: "prestamos",
+  Gastos: "gastos",
+  Ingresos: "ingresos",
+};
+
+export const armarRespaldo = async () => {
+  await prepararDatos();
+  const respaldo = {
+    app: "finanzas-familiares",
+    version: 2,
+    fecha: new Date().toISOString(),
+  };
+  for (const hoja of HOJAS) {
+    respaldo[CLAVES_RESPALDO[hoja]] = await leerRegistros(hoja, {
+      fotos: true,
+    });
   }
-  return {
-    success: true,
-  };
+  respaldo.descartados = (await leer("descartados")) || [];
+  respaldo.original = (await leer("original")) || null;
+  return respaldo;
 };
 
-export const eliminarPrestamo = async (id) => {
-  const clave = CLAVE_PRESTAMOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  registros = registros.filter((registro) => registro.ID !== id);
-  localStorage.setItem(clave, JSON.stringify(registros));
-  eliminarDeFirestore("prestamos", id);
-  return {
-    success: true,
-  };
-};
-
-export const eliminarGasto = async (id) => {
-  const clave = CLAVE_GASTOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  registros = registros.filter(
-    (registro, indice) => registro.ID !== id && indice !== id,
-  );
-  localStorage.setItem(clave, JSON.stringify(registros));
-  eliminarDeFirestore("gastos", id);
-  return {
-    success: true,
-  };
-};
-
-export const eliminarIngreso = async (id) => {
-  const clave = CLAVE_INGRESOS;
-  const guardado = localStorage.getItem(clave);
-  let registros = guardado ? JSON.parse(guardado) : [];
-  registros = registros.filter(
-    (registro, indice) => registro.ID !== id && indice !== id,
-  );
-  localStorage.setItem(clave, JSON.stringify(registros));
-  eliminarDeFirestore("ingresos", id);
-  return {
-    success: true,
-  };
-};
-
-export const getColaPendiente = () => {
+// Acepta un respaldo de esta versión o los datos copiados tal cual de la app
+// original (claves ff_local_db_...).
+export const restaurarRespaldo = async (texto) => {
+  await prepararDatos();
+  let datos;
   try {
-    const guardado = localStorage.getItem(CLAVE_COLA);
-    if (guardado) {
-      return JSON.parse(guardado);
-    } else {
-      return [];
-    }
+    datos = JSON.parse(texto);
   } catch {
-    return [];
+    datos = null;
   }
+  const listas = HOJAS.map((hoja) => {
+    let lista = datos?.[CLAVES_RESPALDO[hoja]] ?? datos?.[claveDeHoja(hoja)];
+    if (typeof lista === "string") lista = JSON.parse(lista);
+    return [hoja, lista];
+  });
+  if (!listas.some(([, lista]) => Array.isArray(lista))) {
+    throw new Error("El archivo no es un respaldo de Finanzas Familiares.");
+  }
+  let agregados = 0;
+  let distintos = 0;
+  for (const [hoja, lista] of listas) {
+    if (!Array.isArray(lista)) continue;
+    const respaldo = await Promise.all(
+      asegurarIds(lista, hoja).map(separarFotos),
+    );
+    const resultado = sumarRespaldo(leerTodo(hoja), respaldo);
+    guardarTodo(hoja, resultado.registros);
+    await guardarDescartados(hoja, resultado.descartados);
+    agregados += resultado.agregados;
+    distintos += resultado.descartados.length;
+  }
+  avisarCambioDeDatos();
+  sincronizarCola();
+  return { agregados, distintos };
 };
 
-const enviarCola = async () => {
-  const url = getUrlScript();
-  if (!url || !navigator.onLine) {
-    return { synced: 0 };
-  }
-  const cola = getColaPendiente();
-  let enviados = 0;
-  for (const item of cola) {
-    try {
-      const respuesta = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          sheet: item.sheetName,
-          id: item.recordId,
-          values: item.values,
-        }),
-      });
-      if (respuesta.ok) {
-        enviados++;
-        // Se relee la cola: pudo sumarse otro registro mientras se enviaba este.
-        localStorage.setItem(
-          CLAVE_COLA,
-          JSON.stringify(getColaPendiente().filter((p) => p.id !== item.id)),
-        );
-      }
-    } catch {
-      // Queda en la cola para el próximo intento.
-    }
-  }
-  return { synced: enviados, remaining: getColaPendiente().length };
+// Lo que falta subir a Firebase. Sin cuenta conectada no hay adónde subir.
+export const getColaPendiente = () => (hayCuenta() ? getPendientes() : []);
+
+export const sincronizarCola = async () => {
+  await sincronizarNube();
+  await enviarCopia().catch(() => {});
+  return { remaining: getColaPendiente().length };
 };
-// Un solo envío a la vez. Si hay uno en curso se espera ese, porque dos envíos
-// en paralelo mandan los mismos registros y los duplican en la planilla.
-let envioEnCurso = null;
-export const sincronizarCola = () => {
-  envioEnCurso ??= enviarCola().finally(() => {
-    envioEnCurso = null;
-  });
-  return envioEnCurso;
-};
+
 export const recrearPlanilla = async () => {
-  const url = getUrlScript();
-  if (!url || !navigator.onLine) {
-    throw new Error(
-      "No hay URL de Google Sheets configurada o no hay conexión.",
-    );
-  }
-  const prestamos = JSON.parse(localStorage.getItem(CLAVE_PRESTAMOS) || "[]");
-  const gastos = JSON.parse(localStorage.getItem(CLAVE_GASTOS) || "[]");
-  const ingresos = JSON.parse(localStorage.getItem(CLAVE_INGRESOS) || "[]");
-  const payload = {
-    action: "recreateAll",
-    data: {
-      prestamos: prestamos.map((prestamo) => {
-        let cuotas = Array.isArray(prestamo.Cuotas) ? prestamo.Cuotas : [];
-        if (typeof prestamo.Cuotas == "string") {
-          try {
-            cuotas = JSON.parse(prestamo.Cuotas);
-          } catch {}
-        }
-        return {
-          id: prestamo.ID,
-          fecha: prestamo.Fecha,
-          tipo: prestamo.Tipo,
-          persona:
-            prestamo["Familiar/Persona"] ||
-            prestamo.Familiar ||
-            prestamo.Persona ||
-            "-",
-          telefono: prestamo.Teléfono || prestamo.Telefono || "-",
-          montoTotal: parseFloat(
-            prestamo["Monto Total"] || prestamo.Monto || 0,
-          ),
-          cuotas: cuotas.length || 1,
-          estado: prestamo.Estado || "Pendiente",
-          medioPago: prestamo.Observaciones || prestamo.MedioPago || "Efectivo",
-          cronograma: cuotas,
-        };
-      }),
-      gastos,
-      ingresos,
-    },
-  };
-  if (
-    !(
-      await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "text/plain;charset=utf-8",
-        },
-        body: JSON.stringify(payload),
-      })
-    ).ok
-  ) {
-    throw new Error("Error al recrear la planilla en Google Sheets");
-  }
-  return {
-    success: true,
-    totalPrestamos: prestamos.length,
-    totalGastos: gastos.length,
-    totalIngresos: ingresos.length,
-  };
+  await sincronizarNube();
+  return enviarCopia({ forzar: true });
 };
 
 export const refrescarPlanilla = async () => {
-  getUrlScript();
-  if (navigator.onLine) {
-    try {
-      await recrearPlanilla();
-    } catch (i) {
-      console.warn("[Refresh] Error actualizando Sheets:", i);
-    }
-  }
-  return {
-    success: true,
-  };
+  await enviarCopia({ forzar: true }).catch((error) =>
+    console.warn("[Planilla]", error.message),
+  );
+  return { success: true };
 };

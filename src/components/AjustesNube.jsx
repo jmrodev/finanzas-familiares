@@ -9,12 +9,7 @@ import {
   Unlink,
 } from "lucide-react";
 import { Share } from "@capacitor/share";
-import {
-  getUsuarioSesion,
-  setUsuarioSesion,
-  subirTodoAFirestore,
-  descargarDeFirestore,
-} from "../services/firebase";
+import { getUsuarioSesion, setUsuarioSesion } from "../services/firebase";
 import { getUrlScript, setUrlScript, recrearPlanilla } from "../services/datos";
 import {
   estaSincronizado,
@@ -23,6 +18,7 @@ import {
   cerrarSesionGoogle,
 } from "../services/googleAuth";
 import { Campo, Hoja } from "./comunes";
+import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
 import codigoAppsScript from "../../apps-script/Codigo.gs?raw";
 
@@ -42,13 +38,11 @@ const AjustesNube = ({ onClose, onSaved }) => {
       setUsuario(nuevoUsuario);
       setUsuarioSesion(nuevoUsuario);
       setSincronizado(true);
-      await descargarDeFirestore();
-      await subirTodoAFirestore();
       if (onSaved) {
         onSaved();
       }
       alert(
-        `¡Bienvenido ${nuevoUsuario.displayName}! Conectado a Google Cloud y sincronizado.`,
+        `¡Bienvenido ${nuevoUsuario.displayName}! Tus datos se están uniendo con los de la nube.`,
       );
     } catch (v) {
       console.error("Error login Google:", v);
@@ -85,16 +79,16 @@ const AjustesNube = ({ onClose, onSaved }) => {
     if (
       window.confirm(`¡Planilla vinculada con éxito!
 
-¿Querés recrear ahora tu planilla de Google Sheets con todos tus préstamos, gastos e ingresos de la App?`)
+¿Querés copiar ahora todos tus préstamos, gastos e ingresos a la planilla? Reemplaza lo que hay en esas hojas; el script guarda antes una copia.`)
     ) {
       setRecreando(true);
       try {
         const resultado = await recrearPlanilla();
         alert(
-          `¡Listo! Se recreó tu Google Sheet con ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
+          `¡Listo! Se copiaron a tu planilla ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
         );
       } catch (v) {
-        alert("Error recreando Google Sheet: " + v.message);
+        alert("No se pudo copiar a la planilla: " + v.message);
       } finally {
         setRecreando(false);
       }
@@ -164,7 +158,7 @@ Listo!`;
     <>
       <Hoja titulo="Ajustes" onClose={onClose}>
         <section className="ajuste">
-          <h3>Respaldo en la nube</h3>
+          <h3>Tus datos</h3>
           {sincronizado ? (
             <>
               <p className="ajuste-estado">
@@ -173,19 +167,12 @@ Listo!`;
                   usuario?.email ||
                   "Cuenta de Google conectada"}
               </p>
-              <p className="nota">
-                Tus préstamos, ingresos y gastos se guardan solos en la nube.
-              </p>
               <button className="btn" onClick={desconectarGoogle}>
                 <LogOut size={16} /> Cerrar sesión
               </button>
             </>
           ) : (
             <>
-              <p className="nota">
-                Conectá tu cuenta de Google para no perder tus datos si cambiás
-                o perdés el celular.
-              </p>
               <button
                 className="btn btn-google btn-grande"
                 onClick={conectarGoogle}
@@ -213,14 +200,15 @@ Listo!`;
               </button>
             </>
           )}
+          <RespaldoDatos />
         </section>
 
         <section className="ajuste">
-          <h3>Planilla de Google Sheets</h3>
+          <h3>Copia en Google Sheets</h3>
           <p className="nota">
             {urlScript
-              ? "Hay una planilla vinculada."
-              : "Opcional: copiá tus registros en una planilla tuya."}
+              ? "La planilla es una copia para consultar: lo que cambies ahí no vuelve a la app."
+              : "Opcional: una copia para consultar en una planilla tuya."}
           </p>
           <button
             type="button"
