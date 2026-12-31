@@ -41,10 +41,19 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 1. **Copiar los datos del celular.** Conectalo por USB a la computadora con la depuración USB activada y la app abierta. En Chrome abrí `chrome://inspect/#devices`, tocá "inspect" en Finanzas Familiares y pegá esto en la consola:
 
    ```js
-   copy(JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([clave]) => clave.startsWith("ff_local_")))))
+   copy(
+     JSON.stringify(
+       Object.fromEntries(
+         Object.entries(localStorage).filter(([clave]) =>
+           clave.startsWith("ff_local_"),
+         ),
+       ),
+     ),
+   );
    ```
 
    Pegá el resultado en un archivo `respaldo-original.json`. Guardá una copia fuera del celular y otra en el celular.
+
 2. **Preparar Firebase.** Publicar `firestore.rules` y cargar la huella SHA-1 de la firma con la que se compila.
 3. **Instalar esta versión.** Si Android no deja actualizar encima, hay que desinstalar la original. Recién ahí se borran los datos del celular, así que antes revisá que el archivo del paso 1 abra y tenga tus registros.
 4. **Restaurar.** En Ajustes, "Restaurar respaldo" con ese archivo. Compará los totales con los de antes.
@@ -53,21 +62,23 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 
 ## Dónde está cada cosa
 
-| Archivo | Qué hace |
-| --- | --- |
-| `src/App.jsx` | Bloqueo, encabezado, pestañas, avisos en pantalla y sincronización cada 15 segundos |
-| `src/components/` | Pantallas: inicio, préstamos, gastos, ingresos, ajustes y manual. `comunes.jsx` y `ListaMovimientos.jsx` son piezas compartidas |
-| `src/index.css` | Colores, tamaños y estilos de todas las pantallas |
-| `src/services/datos.js` | Datos en el celular, respaldo y restauración |
-| `src/utils/fusion.js` | Reglas para unir los datos del celular con los de Firebase |
-| `src/services/nube.js` | Sincronización con Firestore |
-| `src/services/planilla.js` | Copia en la planilla |
-| `src/services/almacen.js` | Fotos y respaldos internos, en IndexedDB |
-| `src/services/firebase.js` | Conexión y sesión de Firebase |
-| `firestore.rules` | Quién puede leer y escribir en Firestore |
-| `src/services/googleAuth.js` | Inicio de sesión con Google |
-| `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular |
-| `apps-script/Codigo.gs` | Script para la planilla, el que la app ofrece copiar |
+| Archivo                              | Qué hace                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/App.jsx`                        | Bloqueo, encabezado, pestañas, avisos en pantalla y sincronización cada 15 segundos                                             |
+| `src/components/`                    | Pantallas: inicio, préstamos, gastos, ingresos, ajustes y manual. `comunes.jsx` y `ListaMovimientos.jsx` son piezas compartidas |
+| `src/index.css`                      | Colores, tamaños y estilos de todas las pantallas                                                                               |
+| `src/services/datos.js`              | Datos en el celular, respaldo y restauración                                                                                    |
+| `src/utils/fusion.js`                | Reglas para unir los datos del celular con los de Firebase                                                                      |
+| `src/services/movimientos.js`        | Cobrar, pagar y saldar, con la forma de deshacerlo                                                                              |
+| `src/services/avisos.js`             | Notificaciones de vencimientos                                                                                                  |
+| `src/services/nube.js`               | Sincronización con Firestore                                                                                                    |
+| `src/services/planilla.js`           | Copia en la planilla                                                                                                            |
+| `src/services/almacen.js`            | Fotos y respaldos internos, en IndexedDB                                                                                        |
+| `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
+| `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
+| `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
+| `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |
+| `apps-script/Codigo.gs`              | Script para la planilla, el que la app ofrece copiar                                                                            |
 
 ## Corregido respecto del APK original
 
@@ -81,10 +92,8 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 - Los préstamos nuevos ya no pueden repetir ID.
 - `Codigo.gs` arma las fórmulas del Resumen también en planillas configuradas en español. Falta probarlo en una planilla real.
 - Los gastos con tarjeta de débito restan del dinero disponible. Antes se contaban como tarjeta de crédito.
-
-## Problemas conocidos, heredados del original
-
-1. Después de las 21 (hora argentina) la fecha por defecto es la del día siguiente, porque se calcula en UTC.
+- La fecha por defecto es la del celular. Antes, después de las 21 quedaba la del día siguiente.
+- Marcar un préstamo como saldado puede anotar el dinero cobrado o pagado. Antes ponía el saldo en cero y nada más, y cambiaba la fecha de las cuotas ya pagadas.
 
 ## Pruebas
 

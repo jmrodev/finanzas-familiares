@@ -5,7 +5,7 @@ const SECCIONES = [
   [
     "Seguridad",
     [
-      "Al abrir la app te pide la huella o el PIN del celular.",
+      "La huella o el PIN se piden para abrir la app, mostrar los montos y eliminar.",
       "Si salís a la cámara, la galería o WhatsApp, tenés 1 minuto antes de que se bloquee.",
       "Con el candado de arriba la bloqueás en el momento.",
     ],
@@ -16,6 +16,8 @@ const SECCIONES = [
       "Dinero disponible es todo lo que entró menos lo que salió. Lo pagado con tarjeta de crédito se muestra aparte porque se paga con el resumen.",
       "Los montos de Inicio arrancan ocultos. Tocá Mostrar para verlos.",
       "En Próximos vencimientos están las cuotas atrasadas y las de los próximos 30 días. Tocá una para ir al préstamo.",
+      "Más abajo ves en qué se fue el dinero cada mes, comparado con el anterior.",
+      "Si aceptás los avisos, el celular te recuerda cada cuota el día anterior y el mismo día.",
     ],
   ],
   [
@@ -24,6 +26,7 @@ const SECCIONES = [
       "Con Nuevo cargás un préstamo en 3 pasos: la persona, el monto con las cuotas y la revisión final.",
       "Podés elegir a la persona de tus contactos.",
       "Con Cobrar o Pagar registrás una cuota: baja el saldo y se anota solo el ingreso o el gasto.",
+      "Al marcar un préstamo como saldado podés anotar el dinero que faltaba o cerrarlo sin anotar nada.",
       "Con Ver cuotas ves todas las fechas. En Más podés editar, marcar como saldado, pasar a otro celular o eliminar.",
       "Con Avisar se abre WhatsApp con el mensaje de la cuota ya escrito.",
     ],
@@ -31,7 +34,9 @@ const SECCIONES = [
   [
     "Ingresos y gastos",
     [
-      "Se agrupan por mes. Tocá uno para ver el detalle, editarlo o eliminarlo.",
+      "Con el botón Gasto, abajo a la derecha, cargás uno desde cualquier pantalla: monto, categoría y listo.",
+      "Se agrupan por mes y se pueden buscar o filtrar por categoría. Tocá uno para ver el detalle, editarlo o eliminarlo.",
+      "Si te equivocás al cobrar, pagar o eliminar, tocá Deshacer en el mensaje que aparece abajo.",
       "A los gastos les podés sumar fotos del ticket desde la cámara o la galería.",
     ],
   ],

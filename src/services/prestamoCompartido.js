@@ -1,3 +1,4 @@
+import { hoyTexto } from "../utils/fecha.js";
 import { nuevoId } from "../utils/fusion.js";
 import { agregarRegistro } from "./datos.js";
 
@@ -55,7 +56,7 @@ export const importarPrestamo = async (datos, nombre) => {
   const persona = nombre || datos.emisorNombre || "Familiar";
   const valores = [
     id,
-    datos.fecha || new Date().toISOString().split("T")[0],
+    datos.fecha || hoyTexto(),
     datos.rolParaReceptor,
     persona,
     "-",

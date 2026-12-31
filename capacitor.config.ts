@@ -9,6 +9,7 @@ const config: CapacitorConfig = {
   webDir: "dist",
   server: { androidScheme: "https", cleartext: true },
   plugins: {
+    LocalNotifications: { smallIcon: "ic_stat_aviso", iconColor: "#2563EB" },
     GoogleAuth: {
       scopes: ["profile", "email"],
       serverClientId: process.env.VITE_GOOGLE_CLIENT_ID ?? "",

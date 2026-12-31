@@ -6,6 +6,7 @@ import {
   nuevoId,
   sumarRespaldo,
 } from "../utils/fusion.js";
+import { hoyTexto } from "../utils/fecha.js";
 import { guardar, guardarFotos, leer, leerFoto, sumar } from "./almacen.js";
 import { hayCuenta, sincronizarNube } from "./nube.js";
 import { enviarCopia } from "./planilla.js";
@@ -196,7 +197,7 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
 export const pagarCuota = async (
   prestamoId,
   numeroCuota,
-  fechaPago = new Date().toISOString().split("T")[0],
+  fechaPago = hoyTexto(),
   medioPago = "Efectivo",
 ) => {
   await prepararDatos();

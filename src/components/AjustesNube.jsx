@@ -18,6 +18,7 @@ import {
   cerrarSesionGoogle,
 } from "../services/googleAuth";
 import { Campo, Hoja } from "./comunes";
+import { AjusteAvisos } from "./PreguntaAvisos";
 import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
 import codigoAppsScript from "../../apps-script/Codigo.gs?raw";
@@ -202,6 +203,8 @@ Listo!`;
           )}
           <RespaldoDatos />
         </section>
+
+        <AjusteAvisos onCambio={() => onSaved?.()} />
 
         <section className="ajuste">
           <h3>Copia en Google Sheets</h3>

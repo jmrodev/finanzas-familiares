@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import {
   Fingerprint,
   HandCoins,
   House,
   Lock,
+  Plus,
   Receipt,
   RefreshCw,
   Settings,
@@ -15,13 +16,16 @@ import {
   sincronizarCola,
   refrescarPlanilla,
   alCambiarDatos,
+  leerRegistros,
 } from "./services/datos";
 import { alCambiarNube, getEstadoNube } from "./services/nube";
+import { programarAvisos } from "./services/avisos";
 import { confirmarConHuella } from "./services/biometria";
 import PanelResumen from "./components/PanelResumen";
 import Prestamos from "./components/Prestamos";
 import Gastos from "./components/Gastos";
 import Ingresos from "./components/Ingresos";
+import FormularioGasto from "./components/FormularioGasto";
 import AjustesNube from "./components/AjustesNube";
 
 const PESTANAS = [
@@ -30,6 +34,8 @@ const PESTANAS = [
   ["ingresos", "Ingresos", Wallet],
   ["gastos", "Gastos", Receipt],
 ];
+
+const DURACION_AVISO = 7000;
 
 function App() {
   const [bloqueada, setBloqueada] = useState(true);
@@ -42,7 +48,33 @@ function App() {
   const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
-  // `destino` le dice a Préstamos qué préstamo abrir o si empezar uno nuevo.
+  const [cargandoGasto, setCargandoGasto] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const temporizadorAviso = useRef(null);
+  // Mensaje breve abajo. Con `deshacer` muestra el botón para volver atrás; sin
+  // texto, saca el que esté.
+  const avisar = (texto, deshacer) => {
+    clearTimeout(temporizadorAviso.current);
+    setAviso(texto ? { texto, deshacer } : null);
+    if (texto) {
+      temporizadorAviso.current = setTimeout(
+        () => setAviso(null),
+        DURACION_AVISO,
+      );
+    }
+  };
+  const deshacer = async () => {
+    const { deshacer: volverAtras } = aviso;
+    avisar(null);
+    try {
+      await volverAtras();
+      avisar("Listo, quedó como antes");
+    } catch (error) {
+      alert("No se pudo deshacer: " + error.message);
+    }
+    refrescar();
+  };
+  // `destino` le dice a Préstamos qué abrir: un préstamo, uno nuevo o un filtro.
   const irA = (nueva, nuevoDestino = {}) => {
     setDestino(nuevoDestino);
     setPestana(nueva);
@@ -116,6 +148,9 @@ function App() {
       clearInterval(intervalo);
     };
   }, []);
+  useEffect(() => {
+    leerRegistros("Prestamos").then(programarAvisos, () => {});
+  }, [refreshKey]);
   if (bloqueada) {
     return (
       <div className="bloqueo">
@@ -192,6 +227,8 @@ function App() {
             oculto={montosOcultos}
             onAlternarPrivacidad={() => setMontosOcultos((previo) => !previo)}
             onVerPrestamo={(prestamoId) => irA("prestamos", { prestamoId })}
+            onVerPrestamos={(filtro) => irA("prestamos", { filtro })}
+            onAvisosCambiados={refrescar}
             onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
           />
         )}
@@ -200,15 +237,44 @@ function App() {
             destino={destino}
             refreshKey={refreshKey}
             onDataChanged={refrescar}
+            onAviso={avisar}
           />
         )}
         {pestana === "ingresos" && (
-          <Ingresos refreshKey={refreshKey} onDataChanged={refrescar} />
+          <Ingresos
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onAviso={avisar}
+          />
         )}
         {pestana === "gastos" && (
-          <Gastos refreshKey={refreshKey} onDataChanged={refrescar} />
+          <Gastos
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onAviso={avisar}
+          />
         )}
       </main>
+      {aviso ? (
+        <div className="aviso" role="status">
+          <span>{aviso.texto}</span>
+          {aviso.deshacer && <button onClick={deshacer}>Deshacer</button>}
+        </div>
+      ) : (
+        <button className="boton-gasto" onClick={() => setCargandoGasto(true)}>
+          <Plus size={22} /> Gasto
+        </button>
+      )}
+      {cargandoGasto && (
+        <FormularioGasto
+          onClose={() => setCargandoGasto(false)}
+          onGuardado={() => {
+            setCargandoGasto(false);
+            avisar("Gasto guardado");
+            refrescar();
+          }}
+        />
+      )}
       <nav className="pestanas">
         {PESTANAS.map(([clave, nombre, Icono]) => (
           <button

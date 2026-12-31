@@ -4,7 +4,6 @@ import {
   Check,
   CheckCheck,
   Download,
-  Fingerprint,
   HandCoins,
   MessageCircle,
   MoreHorizontal,
@@ -17,10 +16,10 @@ import { Contacts } from "@capacitor-community/contacts";
 import {
   leerRegistros,
   agregarRegistro,
-  pagarCuota,
   actualizarPrestamo,
   eliminarPrestamo,
 } from "../services/datos";
+import { registrarCuota, saldarPrestamo } from "../services/movimientos";
 import { confirmarConHuella } from "../services/biometria";
 import {
   generarCodigoPrestamo,
@@ -33,7 +32,7 @@ import {
   vencimientoEnUnMes,
 } from "../utils/cuotas";
 import { nuevoId } from "../utils/fusion";
-import { formatearFecha } from "../utils/fecha";
+import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { formatearMonto } from "../utils/formato";
 import {
   cuotasGuardadas,
@@ -45,9 +44,10 @@ import {
   saldoDe,
 } from "../utils/prestamo";
 import { diasHasta, textoVencimiento, urgencia } from "../utils/vencimientos";
-import { Campo, Hoja, Opciones, Vacio } from "./comunes";
+import { coincide } from "../utils/busqueda";
+import { Buscador, Campo, Hoja, Opciones, Vacio } from "./comunes";
 
-const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
+const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
   const [prestamos, setPrestamos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -60,6 +60,11 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
   const [prestamoEditando, setPrestamoEditando] = useState(null);
   const [expandidoId, setExpandidoId] = useState(destino.prestamoId || null);
   const [masId, setMasId] = useState(null);
+  const [filtro, setFiltro] = useState(destino.filtro || "todos");
+  const [busqueda, setBusqueda] = useState("");
+  const [saldando, setSaldando] = useState(null);
+  const [medioSaldo, setMedioSaldo] = useState("Efectivo");
+  const registrando = useRef(false);
   const tarjetaDestino = useRef(null);
   const [form, setForm] = useState({
     tipo: "Dado (Presté)",
@@ -71,7 +76,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
     cantidadCuotas: "1",
     frecuencia: "Mensual",
     fechaPrimerVencimiento: vencimientoEnUnMes(),
-    fechaRegistro: new Date().toISOString().split("T")[0],
+    fechaRegistro: hoyTexto(),
     estado: "Pendiente",
     observaciones: "",
   });
@@ -108,20 +113,14 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
       cantidadCuotas: "1",
       frecuencia: "Mensual",
       fechaPrimerVencimiento: vencimientoEnUnMes(),
-      fechaRegistro: new Date().toISOString().split("T")[0],
+      fechaRegistro: hoyTexto(),
       estado: "Pendiente",
       observaciones: "",
     });
     setMostrarFormulario(true);
   };
-  const abrirEditar = async (prestamo) => {
-    if (
-      !(await confirmarConHuella(
-        `editar el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      ))
-    ) {
-      return;
-    }
+  const abrirEditar = (prestamo) => {
+    onAviso(null);
     const cuotas = obtenerCuotas(prestamo);
     setPrestamoEditando(prestamo);
     setPaso(1);
@@ -141,10 +140,8 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
       cantidadCuotas: String(cuotas.length > 0 ? cuotas.length : 1),
       frecuencia: prestamo.Frecuencia || "Mensual",
       fechaPrimerVencimiento:
-        cuotas[0]?.fechaVencimiento ||
-        prestamo.Fecha ||
-        new Date().toISOString().split("T")[0],
-      fechaRegistro: prestamo.Fecha || new Date().toISOString().split("T")[0],
+        cuotas[0]?.fechaVencimiento || prestamo.Fecha || hoyTexto(),
+      fechaRegistro: prestamo.Fecha || hoyTexto(),
       estado: prestamo.Estado || "Pendiente",
       observaciones: observacionesDe(prestamo),
     };
@@ -154,65 +151,47 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
   };
   const eliminar = async (prestamo) => {
     if (
-      await confirmarConHuella(
-        `ELIMINAR definitivamente el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      )
+      await confirmarConHuella(`eliminar el préstamo de ${personaDe(prestamo)}`)
     ) {
       await eliminarPrestamo(prestamo.ID);
-      await cargarPrestamos();
-      if (onDataChanged) {
-        onDataChanged();
-      }
-    }
-  };
-  const saldar = async (prestamo) => {
-    if (
-      !(await confirmarConHuella(
-        `marcar como TOTALMENTE SALDADO el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      ))
-    ) {
-      return;
-    }
-    let cuotas = Array.isArray(prestamo.Cuotas)
-      ? prestamo.Cuotas.map((c) => ({
-          ...c,
-          estado: "Pagada",
-          fechaPago: new Date().toISOString().split("T")[0],
-        }))
-      : [];
-    await actualizarPrestamo(prestamo.ID, {
-      "Saldo Pendiente": "0",
-      Estado: "Cancelado",
-      Cuotas: cuotas,
-    });
-    await cargarPrestamos();
-    if (onDataChanged) {
+      onAviso("Préstamo eliminado", () =>
+        actualizarPrestamo(prestamo.ID, { _borrado: false }),
+      );
       onDataChanged();
     }
   };
-  const pagar = async (prestamo, cuota) => {
-    const persona =
-      prestamo["Familiar/Persona"] || prestamo.Familiar || "Familiar";
-    const motivo =
-      String(prestamo.Tipo || "")
-        .toLowerCase()
-        .includes("dado") ||
-      String(prestamo.Tipo || "")
-        .toLowerCase()
-        .includes("presté")
-        ? `registrar COBRO de Cuota ${cuota.numero} ($${cuota.monto}) de ${persona}`
-        : `registrar PAGO de Cuota ${cuota.numero} ($${cuota.monto}) a ${persona}`;
-    if (await confirmarConHuella(motivo)) {
-      try {
-        await pagarCuota(prestamo.ID, cuota.numero);
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-      } catch (error) {
-        alert("Error al registrar pago de cuota: " + error.message);
-      }
+  // Tras cobrar una cuota, el botón pasa a ser el de la siguiente. La pausa evita
+  // que un doble toque cobre dos.
+  const registrar = async (accion, texto) => {
+    if (registrando.current) {
+      return;
     }
+    registrando.current = true;
+    try {
+      const deshacer = await accion();
+      onAviso(texto, deshacer);
+      onDataChanged();
+    } catch (error) {
+      alert("No se pudo registrar: " + error.message);
+    } finally {
+      setTimeout(() => {
+        registrando.current = false;
+      }, 800);
+    }
+  };
+  const pagar = (prestamo, cuota) =>
+    registrar(
+      () => registrarCuota(prestamo, cuota.numero),
+      `Cuota ${cuota.numero} ${esPrestamoDado(prestamo) ? "cobrada" : "pagada"}`,
+    );
+  const saldar = (medioPago) => {
+    setSaldando(null);
+    return registrar(
+      () => saldarPrestamo(saldando, medioPago),
+      medioPago
+        ? `Préstamo saldado, ${esPrestamoDado(saldando) ? "cobro" : "pago"} anotado`
+        : "Préstamo saldado",
+    );
   };
   const elegirContacto = async () => {
     try {
@@ -259,106 +238,98 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged }) => {
     if (!form.familiar || !form.monto) {
       return alert("Completar persona y monto");
     }
-    if (
-      await confirmarConHuella(
-        prestamoEditando ? "guardar los cambios" : "crear este nuevo préstamo",
-      )
-    ) {
-      setGuardando(true);
-      try {
-        const observaciones =
-          `[${form.origenDinero === "Tarjeta de Crédito" ? "💳 Tarjeta" : "💵 Efectivo"}] ${form.observaciones || ""}`.trim();
-        if (prestamoEditando) {
-          const { cuotas, cambio, saldo, estado } = cuotasAlEditar(
-            obtenerCuotas(prestamoEditando),
-            formOriginal,
-            form,
-          );
-          await actualizarPrestamo(prestamoEditando.ID, {
-            Fecha: form.fechaRegistro,
-            Tipo: form.tipo,
-            Origen: form.origenDinero,
-            "Familiar/Persona": form.familiar,
-            Teléfono: form.telefono || "-",
-            "Monto Total": form.monto,
-            "Saldo Pendiente": cambio ? String(saldo) : form.saldo,
-            Estado: cambio ? estado : form.estado,
-            Frecuencia: form.frecuencia,
-            Observaciones: observaciones,
-            Cuotas: cuotas,
-          });
-        } else {
-          const cuotas = generarCuotas(
+    setGuardando(true);
+    try {
+      const observaciones =
+        `[${form.origenDinero === "Tarjeta de Crédito" ? "💳 Tarjeta" : "💵 Efectivo"}] ${form.observaciones || ""}`.trim();
+      if (prestamoEditando) {
+        const { cuotas, cambio, saldo, estado } = cuotasAlEditar(
+          obtenerCuotas(prestamoEditando),
+          formOriginal,
+          form,
+        );
+        await actualizarPrestamo(prestamoEditando.ID, {
+          Fecha: form.fechaRegistro,
+          Tipo: form.tipo,
+          Origen: form.origenDinero,
+          "Familiar/Persona": form.familiar,
+          Teléfono: form.telefono || "-",
+          "Monto Total": form.monto,
+          "Saldo Pendiente": cambio ? String(saldo) : form.saldo,
+          Estado: cambio ? estado : form.estado,
+          Frecuencia: form.frecuencia,
+          Observaciones: observaciones,
+          Cuotas: cuotas,
+        });
+      } else {
+        const cuotas = generarCuotas(
+          form.monto,
+          form.cantidadCuotas,
+          form.fechaPrimerVencimiento,
+          form.frecuencia,
+        );
+        const id = nuevoId("Prestamos");
+        await agregarRegistro(
+          "Prestamos",
+          [
+            id,
+            form.fechaRegistro,
+            form.tipo,
+            form.familiar,
+            form.telefono || "-",
             form.monto,
-            form.cantidadCuotas,
-            form.fechaPrimerVencimiento,
-            form.frecuencia,
-          );
-          const id = nuevoId("Prestamos");
-          await agregarRegistro(
-            "Prestamos",
-            [
-              id,
+            form.saldo !== "" ? form.saldo : form.monto,
+            form.estado,
+            observaciones,
+            JSON.stringify(cuotas),
+          ],
+          cuotas,
+        );
+        const esDado =
+          form.tipo.includes("Dado") || form.tipo.includes("Presté");
+        const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
+        if (esDado) {
+          if (form.origenDinero === "Tarjeta de Crédito") {
+            await agregarRegistro("Gastos", [
               form.fechaRegistro,
-              form.tipo,
-              form.familiar,
-              form.telefono || "-",
-              form.monto,
-              form.saldo !== "" ? form.saldo : form.monto,
-              form.estado,
-              observaciones,
-              JSON.stringify(cuotas),
-            ],
-            cuotas,
-          );
-          const esDado =
-            form.tipo.includes("Dado") || form.tipo.includes("Presté");
-          const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
-          if (esDado) {
-            if (form.origenDinero === "Tarjeta de Crédito") {
-              await agregarRegistro("Gastos", [
-                form.fechaRegistro,
-                "Préstamos / Tarjeta",
-                `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
-                form.monto,
-                "Juan",
-                "Tarjeta de Crédito",
-                "-",
-              ]);
-            } else {
-              await agregarRegistro("Gastos", [
-                form.fechaRegistro,
-                "Préstamos",
-                `Préstamo otorgado a ${form.familiar} (${id})`,
-                form.monto,
-                "Juan",
-                "Efectivo",
-                "-",
-              ]);
-            }
-          } else {
-            await agregarRegistro("Ingresos", [
-              form.fechaRegistro,
-              "Préstamo Recibido",
-              `Préstamo recibido de ${form.familiar} (${id})`,
+              "Préstamos / Tarjeta",
+              `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
               form.monto,
               "Juan",
-              form.origenDinero === "Tarjeta de Crédito"
-                ? "Tarjeta de Crédito"
-                : "Efectivo",
+              "Tarjeta de Crédito",
+              "-",
+            ]);
+          } else {
+            await agregarRegistro("Gastos", [
+              form.fechaRegistro,
+              "Préstamos",
+              `Préstamo otorgado a ${form.familiar} (${id})`,
+              form.monto,
+              "Juan",
+              "Efectivo",
+              "-",
             ]);
           }
+        } else {
+          await agregarRegistro("Ingresos", [
+            form.fechaRegistro,
+            "Préstamo Recibido",
+            `Préstamo recibido de ${form.familiar} (${id})`,
+            form.monto,
+            "Juan",
+            form.origenDinero === "Tarjeta de Crédito"
+              ? "Tarjeta de Crédito"
+              : "Efectivo",
+          ]);
         }
-        setMostrarFormulario(false);
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-      } catch (error) {
-        alert("Error: " + error.message);
-      } finally {
-        setGuardando(false);
       }
+      setMostrarFormulario(false);
+      onAviso(prestamoEditando ? "Cambios guardados" : "Préstamo guardado");
+      onDataChanged();
+    } catch (error) {
+      alert("Error: " + error.message);
+    } finally {
+      setGuardando(false);
     }
   };
   const enviarWhatsApp = (prestamo, cuota) => {
@@ -466,8 +437,7 @@ Muchas gracias! 🙏`;
         numero: 1,
         totalCuotas: 1,
         monto: montoDe(prestamo),
-        fechaVencimiento:
-          prestamo.Fecha || new Date().toISOString().split("T")[0],
+        fechaVencimiento: prestamo.Fecha || hoyTexto(),
         fechaPago: saldo === 0 ? prestamo.Fecha : null,
         estado: saldo === 0 ? "Pagada" : prestamo.Estado || "Pendiente",
       },
@@ -527,21 +497,15 @@ ${codigo}
     }
   };
   const confirmarImportacion = async () => {
-    if (
-      !!prestamoImportado &&
-      !!(await confirmarConHuella("importar este préstamo a tu app"))
-    ) {
+    if (prestamoImportado) {
       try {
         await importarPrestamo(prestamoImportado, nombreImportar.trim());
         setMostrarImportar(false);
         setCodigoImportar("");
         setPrestamoImportado(null);
         setNombreImportar("");
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-        alert("¡Préstamo y cuotas importados exitosamente!");
+        onAviso("Préstamo importado");
+        onDataChanged();
       } catch (error) {
         alert("Error importando préstamo: " + error.message);
       }
@@ -572,8 +536,18 @@ ${codigo}
       ? diasHasta(a.proxima.fechaVencimiento) -
         diasHasta(b.proxima.fechaVencimiento)
       : Number(!a.proxima) - Number(!b.proxima);
-  const activos = conProxima.filter((p) => !p.saldado).sort(porFecha);
-  const saldados = conProxima.filter((p) => p.saldado);
+  const visibles = conProxima.filter(
+    ({ prestamo }) =>
+      (filtro === "todos" ||
+        (filtro === "dado") === esPrestamoDado(prestamo)) &&
+      coincide(busqueda, [
+        personaDe(prestamo),
+        observacionesDe(prestamo),
+        montoDe(prestamo),
+      ]),
+  );
+  const activos = visibles.filter((p) => !p.saldado).sort(porFecha);
+  const saldados = visibles.filter((p) => p.saldado);
 
   const tarjeta = ({ prestamo, cuotas, saldado, proxima }) => {
     const esDado = esPrestamoDado(prestamo);
@@ -713,7 +687,7 @@ ${codigo}
               <Pencil size={16} /> Editar
             </button>
             {!saldado && (
-              <button className="btn" onClick={() => saldar(prestamo)}>
+              <button className="btn" onClick={() => setSaldando(prestamo)}>
                 <CheckCheck size={16} /> Marcar como saldado
               </button>
             )}
@@ -943,12 +917,51 @@ ${codigo}
                   disabled={guardando}
                   onClick={guardar}
                 >
-                  <Fingerprint size={18} />{" "}
                   {guardando ? "Guardando..." : "Guardar préstamo"}
                 </button>
               </div>
             </div>
           )}
+        </Hoja>
+      )}
+
+      {saldando && (
+        <Hoja
+          titulo={
+            esPrestamoDado(saldando)
+              ? `¿${personaDe(saldando)} te pagó lo que faltaba?`
+              : `¿Le pagaste a ${personaDe(saldando)} lo que faltaba?`
+          }
+          onClose={() => setSaldando(null)}
+        >
+          <div className="formulario">
+            <div className="repaso">
+              <small>Falta</small>
+              <div>
+                <strong>{formatearMonto(saldoDe(saldando))}</strong>
+              </div>
+            </div>
+            <Opciones
+              etiqueta="¿Cómo se pagó?"
+              valor={medioSaldo}
+              onChange={setMedioSaldo}
+              opciones={[
+                ["Efectivo", "Efectivo"],
+                ["Transferencia", "Transferencia"],
+              ]}
+            />
+            <button
+              className="btn btn-principal btn-grande"
+              onClick={() => saldar(medioSaldo)}
+            >
+              {esPrestamoDado(saldando)
+                ? "Sí, anotar el cobro"
+                : "Sí, anotar el pago"}
+            </button>
+            <button className="btn" onClick={() => saldar("")}>
+              No, cerrarlo sin anotar dinero
+            </button>
+          </div>
         </Hoja>
       )}
 
@@ -998,7 +1011,8 @@ ${codigo}
                   className="btn btn-principal"
                   onClick={confirmarImportacion}
                 >
-                  <Fingerprint size={18} /> Guardar préstamo
+                  {" "}
+                  Guardar préstamo
                 </button>
               </div>
             </div>
@@ -1038,6 +1052,35 @@ ${codigo}
         </Vacio>
       ) : (
         <>
+          {(prestamos.length > 1 || filtro !== "todos") && (
+            <div className="filtros">
+              <div className="chips" role="group" aria-label="Mostrar">
+                {[
+                  ["todos", "Todos"],
+                  ["dado", "Me deben"],
+                  ["recibido", "Yo debo"],
+                ].map(([clave, texto]) => (
+                  <button
+                    key={clave}
+                    aria-pressed={filtro === clave}
+                    onClick={() => setFiltro(clave)}
+                  >
+                    {texto}
+                  </button>
+                ))}
+              </div>
+              {prestamos.length > 4 && (
+                <Buscador
+                  valor={busqueda}
+                  onChange={setBusqueda}
+                  ayuda="Buscar por persona o motivo"
+                />
+              )}
+            </div>
+          )}
+          {visibles.length === 0 && (
+            <p className="nota">No hay préstamos que coincidan.</p>
+          )}
           <div className="prestamos">{activos.map(tarjeta)}</div>
           {saldados.length > 0 && (
             <>

@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 // Panel que sube desde abajo, para formularios y ajustes.
 export const Hoja = ({ titulo, subtitulo, onClose, children }) => (
@@ -51,4 +51,17 @@ export const Vacio = ({ icono: Icono, titulo, children }) => (
     <h3>{titulo}</h3>
     {children}
   </div>
+);
+
+export const Buscador = ({ valor, onChange, ayuda }) => (
+  <label className="buscador">
+    <Search size={18} />
+    <input
+      type="search"
+      placeholder={ayuda}
+      aria-label={ayuda}
+      value={valor}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  </label>
 );

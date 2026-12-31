@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Banknote,
   Briefcase,
-  Fingerprint,
   HandCoins,
   Landmark,
   Plus,
@@ -17,6 +16,7 @@ import {
   eliminarIngreso,
 } from "../services/datos";
 import { confirmarConHuella } from "../services/biometria";
+import { hoyTexto } from "../utils/fecha";
 import { Campo, Hoja, Vacio } from "./comunes";
 import ListaMovimientos from "./ListaMovimientos";
 
@@ -43,14 +43,14 @@ const ICONOS = [
   ["Préstamo", HandCoins],
 ];
 
-const Ingresos = ({ refreshKey, onDataChanged }) => {
+const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
   const [ingresos, setIngresos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [ingresoEditando, setIngresoEditando] = useState(null);
   const [form, setForm] = useState({
-    fecha: new Date().toISOString().split("T")[0],
+    fecha: hoyTexto(),
     categoria: "Sueldo / Salario",
     detalle: "",
     monto: "",
@@ -73,7 +73,7 @@ const Ingresos = ({ refreshKey, onDataChanged }) => {
   const abrirNuevo = () => {
     setIngresoEditando(null);
     setForm({
-      fecha: new Date().toISOString().split("T")[0],
+      fecha: hoyTexto(),
       categoria: "Sueldo / Salario",
       detalle: "",
       monto: "",
@@ -82,49 +82,40 @@ const Ingresos = ({ refreshKey, onDataChanged }) => {
     });
     setMostrarFormulario(true);
   };
-  const abrirEditar = async (ingreso, indice) => {
-    if (
-      await confirmarConHuella(
-        `editar el ingreso de ${ingreso.Categoría || ingreso.categoria || "Ingreso"}`,
-      )
-    ) {
-      setIngresoEditando({
-        ...ingreso,
-        _index: indice,
-      });
-      setForm({
-        fecha:
-          ingreso.Fecha ||
-          ingreso.fecha ||
-          new Date().toISOString().split("T")[0],
-        categoria: ingreso.Categoría || ingreso.categoria || "Sueldo / Salario",
-        detalle: ingreso.Detalle || ingreso.detalle || "",
-        monto: ingreso.Monto || ingreso.monto || "",
-        recibidoPor:
-          ingreso["Recibido por"] ||
-          ingreso.RecibidoPor ||
-          ingreso.recibidoPor ||
-          "Titular",
-        medioCobro:
-          ingreso["Medio de Pago"] ||
-          ingreso.MedioCobro ||
-          ingreso.medioCobro ||
-          "Transferencia / Cuenta",
-      });
-      setMostrarFormulario(true);
-    }
+  const abrirEditar = (ingreso) => {
+    onAviso(null);
+    setIngresoEditando({
+      ...ingreso,
+    });
+    setForm({
+      fecha: ingreso.Fecha || ingreso.fecha || hoyTexto(),
+      categoria: ingreso.Categoría || ingreso.categoria || "Sueldo / Salario",
+      detalle: ingreso.Detalle || ingreso.detalle || "",
+      monto: ingreso.Monto || ingreso.monto || "",
+      recibidoPor:
+        ingreso["Recibido por"] ||
+        ingreso.RecibidoPor ||
+        ingreso.recibidoPor ||
+        "Titular",
+      medioCobro:
+        ingreso["Medio de Pago"] ||
+        ingreso.MedioCobro ||
+        ingreso.medioCobro ||
+        "Transferencia / Cuenta",
+    });
+    setMostrarFormulario(true);
   };
-  const eliminar = async (ingreso, indice) => {
+  const eliminar = async (ingreso) => {
     if (
       await confirmarConHuella(
-        `ELIMINAR el ingreso de ${ingreso.Categoría || ingreso.categoria || "Ingreso"}`,
+        `eliminar el ingreso de ${ingreso.Categoría || ingreso.categoria || "Ingreso"}`,
       )
     ) {
-      await eliminarIngreso(ingreso.ID || indice);
-      await cargarIngresos();
-      if (onDataChanged) {
-        onDataChanged();
-      }
+      await eliminarIngreso(ingreso.ID);
+      onAviso("Ingreso eliminado", () =>
+        actualizarIngreso(ingreso.ID, { _borrado: false }),
+      );
+      onDataChanged();
     }
   };
   const handleChange = (e) =>
@@ -137,54 +128,40 @@ const Ingresos = ({ refreshKey, onDataChanged }) => {
     if (!form.monto || !form.detalle) {
       return alert("Completar concepto y monto");
     }
-    if (
-      await confirmarConHuella(
-        ingresoEditando
-          ? "guardar los cambios en el ingreso"
-          : "crear este nuevo ingreso",
-      )
-    ) {
-      setGuardando(true);
-      try {
-        if (ingresoEditando) {
-          await actualizarIngreso(
-            ingresoEditando.ID || ingresoEditando._index,
-            {
-              Fecha: form.fecha,
-              Categoría: form.categoria,
-              Detalle: form.detalle,
-              Monto: form.monto,
-              "Recibido por": form.recibidoPor || "Titular",
-              "Medio de Pago": form.medioCobro || "Transferencia",
-            },
-          );
-        } else {
-          await agregarRegistro("Ingresos", [
-            form.fecha,
-            form.categoria,
-            form.detalle,
-            form.monto,
-            form.recibidoPor || "Titular",
-            form.medioCobro || "Transferencia",
-          ]);
-        }
-        setMostrarFormulario(false);
-        await cargarIngresos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-      } catch (xe) {
-        alert("Error: " + xe.message);
-      } finally {
-        setGuardando(false);
+    setGuardando(true);
+    try {
+      if (ingresoEditando) {
+        await actualizarIngreso(ingresoEditando.ID, {
+          Fecha: form.fecha,
+          Categoría: form.categoria,
+          Detalle: form.detalle,
+          Monto: form.monto,
+          "Recibido por": form.recibidoPor || "Titular",
+          "Medio de Pago": form.medioCobro || "Transferencia",
+        });
+      } else {
+        await agregarRegistro("Ingresos", [
+          form.fecha,
+          form.categoria,
+          form.detalle,
+          form.monto,
+          form.recibidoPor || "Titular",
+          form.medioCobro || "Transferencia",
+        ]);
       }
+      setMostrarFormulario(false);
+      onAviso(ingresoEditando ? "Cambios guardados" : "Ingreso guardado");
+      onDataChanged();
+    } catch (xe) {
+      alert("Error: " + xe.message);
+    } finally {
+      setGuardando(false);
     }
   };
-  const movimientos = ingresos.map((ingreso, indice) => {
+  const movimientos = ingresos.map((ingreso) => {
     const categoria = ingreso.Categoría || ingreso.categoria || "Ingreso";
     return {
       registro: ingreso,
-      indice,
       fecha: ingreso.Fecha || ingreso.fecha,
       titulo: ingreso.Detalle || ingreso.detalle || categoria,
       categoria,
@@ -297,7 +274,6 @@ const Ingresos = ({ refreshKey, onDataChanged }) => {
               className="btn btn-principal btn-grande"
               disabled={guardando}
             >
-              <Fingerprint size={18} />
               {guardando
                 ? "Guardando..."
                 : ingresoEditando

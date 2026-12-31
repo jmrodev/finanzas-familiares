@@ -10,6 +10,8 @@ import {
   urgencia,
 } from "../utils/vencimientos";
 import { Vacio } from "./comunes";
+import PreguntaAvisos from "./PreguntaAvisos";
+import ResumenMes from "./ResumenMes";
 
 const DIAS_A_LA_VISTA = 30;
 const FILAS_A_LA_VISTA = 4;
@@ -19,6 +21,8 @@ const PanelResumen = ({
   oculto,
   onAlternarPrivacidad,
   onVerPrestamo,
+  onVerPrestamos,
+  onAvisosCambiados,
   onNuevoPrestamo,
 }) => {
   const [datos, setDatos] = useState(null);
@@ -35,6 +39,7 @@ const PanelResumen = ({
           totales: calcularTotales(prestamos, gastos, ingresos),
           porVencer: cuotasPorVencer(prestamos),
           hayPrestamos: prestamos.length > 0,
+          gastos,
         });
       }
     });
@@ -50,7 +55,7 @@ const PanelResumen = ({
   if (!datos) {
     return null;
   }
-  const { totales, porVencer, hayPrestamos } = datos;
+  const { totales, porVencer, hayPrestamos, gastos } = datos;
   const disponible = totales.entradas - totales.salidas;
   const mostrar = (monto) => (oculto ? "••••••" : formatearMonto(monto));
   const cercanas = porVencer.filter((c) => c.dias <= DIAS_A_LA_VISTA);
@@ -120,7 +125,7 @@ const PanelResumen = ({
                         </strong>
                         <small>
                           {textoVencimiento(c.fechaVencimiento)}, cuota{" "}
-                          {c.numero} de {c.totalCuotas}
+                          {c.numero}/{c.totalCuotas}
                         </small>
                       </span>
                       <span className={`monto ${c.esDado ? "entra" : "sale"}`}>
@@ -141,14 +146,17 @@ const PanelResumen = ({
             )}
           </>
         )}
+        {porVencer.length > 0 && (
+          <PreguntaAvisos onCambio={onAvisosCambiados} />
+        )}
       </section>
 
       <section className="saldos">
-        <button onClick={() => onVerPrestamo(null)}>
+        <button onClick={() => onVerPrestamos("dado")}>
           <span>Me deben</span>
           <strong className="entra">{mostrar(totales.meDeben)}</strong>
         </button>
-        <button onClick={() => onVerPrestamo(null)}>
+        <button onClick={() => onVerPrestamos("recibido")}>
           <span>Yo debo</span>
           <strong className="sale">{mostrar(totales.yoDebo)}</strong>
         </button>
@@ -158,10 +166,12 @@ const PanelResumen = ({
         <CreditCard size={22} />
         <div>
           <strong>Tarjeta de crédito</strong>
-          <small>Se pagan con el resumen, no restan del disponible</small>
+          <small>Se paga con el resumen, no resta del disponible</small>
         </div>
         <span className="monto">{mostrar(totales.tarjeta)}</span>
       </section>
+
+      <ResumenMes gastos={gastos} oculto={oculto} />
     </div>
   );
 };

@@ -1,3 +1,8 @@
+// Fecha de hoy según el celular. toISOString() no sirve: usa la hora de
+// Greenwich, y en Argentina desde las 21 ya devuelve el día siguiente.
+export const hoyTexto = (hoy = new Date()) =>
+  `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+
 export const formatearFecha = (fecha) => {
   if (!fecha || typeof fecha != "string") {
     return "-";
