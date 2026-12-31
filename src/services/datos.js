@@ -114,7 +114,15 @@ export const leerRegistros = async (hoja, { fotos = false } = {}) => {
   );
 };
 
-export const agregarRegistro = async (hoja, valores, extra = null) => {
+// `campos` son datos que no están en `valores`, como la moneda de un préstamo.
+// Con un ID que ya existe (un gasto fijo anotado, eliminado y vuelto a anotar)
+// reemplaza ese registro.
+export const agregarRegistro = async (
+  hoja,
+  valores,
+  extra = null,
+  campos = {},
+) => {
   await prepararDatos();
   let nuevo;
   if (hoja === "Prestamos") {
@@ -164,20 +172,28 @@ export const agregarRegistro = async (hoja, valores, extra = null) => {
       "Medio de Pago": valores[5],
     };
   }
-  nuevo = marcarCambio(await separarFotos(nuevo));
-  guardarTodo(hoja, [nuevo, ...leerTodo(hoja)]);
+  nuevo = await separarFotos({ ...nuevo, ...campos });
+  const registros = leerTodo(hoja);
+  const { _updatedAt, _subido } =
+    registros.find((r) => r.ID === nuevo.ID) || {};
+  nuevo = marcarCambio({ ...nuevo, _updatedAt, _subido });
+  guardarTodo(hoja, [nuevo, ...registros.filter((r) => r.ID !== nuevo.ID)]);
   sincronizarCola();
   return {
     success: true,
     localSaved: true,
+    id: nuevo.ID,
   };
 };
 
+// `pago` es para los préstamos en dólares o ajustados: `montoPagado`, los pesos
+// que se pagaron de verdad (0 si no hubo pesos), y `cotizacion`.
 export const pagarCuota = async (
   prestamoId,
   numeroCuota,
   fechaPago = hoyTexto(),
   medioPago = "Efectivo",
+  pago = {},
 ) => {
   await prepararDatos();
   const prestamos = leerTodo("Prestamos");
@@ -212,6 +228,7 @@ export const pagarCuota = async (
     estado: "Pagada",
     fechaPago,
     medioPago,
+    ...pago,
   };
   const pendientes = cuotas.filter((c) => c.estado !== "Pagada");
   const nuevoSaldo = pendientes.reduce(
@@ -243,12 +260,16 @@ export const pagarCuota = async (
       .includes("preste");
   const persona =
     prestamo["Familiar/Persona"] || prestamo.Familiar || "Familiar";
-  if (esDado) {
+  const montoAnotado = pago.montoPagado ?? montoCuota;
+  if (pago.montoPagado === 0) {
+    // Se pagó en dólares: no entraron ni salieron pesos.
+    sincronizarCola();
+  } else if (esDado) {
     await agregarRegistro("Ingresos", [
       fechaPago,
       "Cobro Préstamo",
       `Cobro cuota ${cuota.numero}/${cuotas.length} de ${persona} (${prestamo.ID})`,
-      montoCuota,
+      montoAnotado,
       quienSoy("Yo"),
       medioPago,
     ]);
@@ -257,7 +278,7 @@ export const pagarCuota = async (
       fechaPago,
       "Pago Préstamo",
       `Pago cuota ${cuota.numero}/${cuotas.length} a ${persona} (${prestamo.ID})`,
-      montoCuota,
+      montoAnotado,
       quienSoy("Yo"),
       medioPago,
       "-",

@@ -33,6 +33,7 @@ export const cuotasPorVencer = (prestamos, hoy = new Date()) =>
       return cuotas
         .filter((c) => c.estado !== "Pagada" && c.fechaVencimiento)
         .map((cuota) => ({
+          prestamo,
           prestamoId: prestamo.ID,
           persona: personaDe(prestamo),
           esDado: esPrestamoDado(prestamo),

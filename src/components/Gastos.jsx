@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
-import { Receipt, X } from "lucide-react";
+import { Receipt, Repeat, X } from "lucide-react";
 import {
   leerRegistros,
   actualizarGasto,
   eliminarGasto,
+  leerConfig,
 } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { Vacio } from "./comunes";
 import { iconoDeCategoria, nombreDeCategoria } from "./categoriasGasto";
 import FormularioGasto, { fotosDe } from "./FormularioGasto";
+import GastosFijos from "./GastosFijos";
 import ListaMovimientos from "./ListaMovimientos";
 
 const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
@@ -16,8 +19,13 @@ const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
   const [cargando, setCargando] = useState(true);
   const [gastoEditando, setGastoEditando] = useState(null);
   const [visorFotos, setVisorFotos] = useState(null);
+  const [config, setConfig] = useState([]);
+  const [mostrarFijos, setMostrarFijos] = useState(false);
   useEffect(() => {
     let vigente = true;
+    leerConfig()
+      .then((datos) => vigente && setConfig(datos))
+      .catch((error) => console.error(error));
     leerRegistros("Gastos", { fotos: true })
       .then((datos) => vigente && setGastos(datos))
       .catch((error) => console.error(error))
@@ -58,15 +66,28 @@ const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
     <div>
       <div className="titulo-pantalla">
         <h2>Gastos</h2>
+        <button className="btn" onClick={() => setMostrarFijos(true)}>
+          <Repeat size={16} /> Gastos fijos
+        </button>
       </div>
+
+      {mostrarFijos && (
+        <GastosFijos
+          config={config}
+          quien={quienSoy("Juan")}
+          onClose={() => setMostrarFijos(false)}
+          onCambio={onDataChanged}
+          onAviso={onAviso}
+        />
+      )}
 
       {gastoEditando && (
         <FormularioGasto
           gasto={gastoEditando}
           onClose={() => setGastoEditando(null)}
-          onGuardado={() => {
+          onGuardado={(tope) => {
             setGastoEditando(null);
-            onAviso("Cambios guardados");
+            onAviso(["Cambios guardados", tope].filter(Boolean).join(". "));
             onDataChanged();
           }}
         />

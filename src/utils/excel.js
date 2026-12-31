@@ -4,7 +4,7 @@ import {
   personaDe,
   saldoDe,
 } from "./prestamo.js";
-import { calcularTotales } from "./totales.js";
+import { monedaDe } from "./moneda.js";
 
 const titulo = (texto) => ({ value: texto, fontWeight: "bold" });
 const texto = (valor) =>
@@ -29,13 +29,13 @@ const fecha = (valor) => {
     : texto(valor);
 };
 
-// Los dólares y lo ajustado por UVA no se suman con los pesos.
-const monedaDe = (prestamo) =>
-  prestamo.Moneda === "USD"
-    ? "Dólares"
-    : prestamo.Ajuste
-      ? `Pesos, ajusta por ${prestamo.Ajuste}`
-      : "Pesos";
+// Los dólares y lo ajustado por inflación no se suman con los pesos.
+const NOMBRES_MONEDA = {
+  ARS: "Pesos",
+  USD: "Dólares",
+  UVA: "Pesos, falta sumar inflación",
+};
+const nombreMoneda = (prestamo) => NOMBRES_MONEDA[monedaDe(prestamo)];
 
 const hoja = (nombre, columnas, filas) => ({
   sheet: nombre,
@@ -46,15 +46,14 @@ const hoja = (nombre, columnas, filas) => ({
 
 const resumen = (prestamos, gastos, ingresos) => {
   const filas = [];
-  const monedas = [...new Set(["Pesos", ...prestamos.map(monedaDe)])];
+  const monedas = [...new Set(["Pesos", ...prestamos.map(nombreMoneda)])];
   for (const moneda of monedas) {
-    const { meDeben, yoDebo } = calcularTotales(
-      prestamos.filter((p) => monedaDe(p) === moneda),
-      [],
-      [],
-    );
-    filas.push([texto("Me deben"), texto(moneda), monto(meDeben)]);
-    filas.push([texto("Yo debo"), texto(moneda), monto(yoDebo)]);
+    const saldo = (dado) =>
+      prestamos
+        .filter((p) => nombreMoneda(p) === moneda && esPrestamoDado(p) === dado)
+        .reduce((total, p) => total + Math.max(0, saldoDe(p)), 0);
+    filas.push([texto("Me deben"), texto(moneda), monto(saldo(true))]);
+    filas.push([texto("Yo debo"), texto(moneda), monto(saldo(false))]);
   }
   const meses = {};
   const sumar = (lista, campo) =>
@@ -111,7 +110,7 @@ export const hojasDeExcel = ({ prestamos, gastos, ingresos }) => [
       fecha(p.Fecha),
       texto(personaDe(p)),
       texto(esPrestamoDado(p) ? "Presté" : "Me prestaron"),
-      texto(monedaDe(p)),
+      texto(nombreMoneda(p)),
       monto(p["Monto Total"] || p.Monto),
       monto(saldoDe(p)),
       texto(p.Estado),
@@ -137,7 +136,7 @@ export const hojasDeExcel = ({ prestamos, gastos, ingresos }) => [
         texto(personaDe(p)),
         texto(`${c.numero} de ${c.totalCuotas || cuotasGuardadas(p).length}`),
         fecha(c.fechaVencimiento),
-        texto(monedaDe(p)),
+        texto(nombreMoneda(p)),
         monto(c.monto),
         texto(c.estado),
         fecha(c.fechaPago),

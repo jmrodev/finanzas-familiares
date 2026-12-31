@@ -40,14 +40,31 @@ const conDeshacer = async (prestamo, accion) => {
   };
 };
 
-export const registrarCuota = (prestamo, numero) =>
-  conDeshacer(prestamo, () => pagarCuota(prestamo.ID, numero, hoyTexto()));
+// `pago` ({ montoPagado, cotizacion }) solo hace falta si el préstamo es en
+// dólares o se ajusta: dice cuántos pesos se pagaron.
+export const registrarCuota = (prestamo, numero, medioPago, pago) =>
+  conDeshacer(prestamo, () =>
+    pagarCuota(prestamo.ID, numero, hoyTexto(), medioPago, pago),
+  );
 
 // `medioPago` vacío: se da por saldado sin que haya entrado ni salido dinero.
-export const saldarPrestamo = (prestamo, medioPago) =>
+export const saldarPrestamo = (prestamo, medioPago, pago = {}) =>
   conDeshacer(prestamo, async (hoja) => {
-    const saldo = saldoDe(prestamo);
+    const saldo = pago.montoPagado ?? saldoDe(prestamo);
     const hoy = hoyTexto();
+    const pendiente = cuotasGuardadas(prestamo)
+      .filter((cuota) => cuota.estado !== "Pagada")
+      .reduce((total, cuota) => total + (parseFloat(cuota.monto) || 0), 0);
+    // Lo que se pagó de más o de menos se reparte entre las cuotas que faltaban.
+    const pagoDe = (cuota) =>
+      pago.montoPagado > 0 && pendiente > 0
+        ? {
+            ...pago,
+            montoPagado:
+              Math.round(((pago.montoPagado * cuota.monto) / pendiente) * 100) /
+              100,
+          }
+        : pago;
     await actualizarPrestamo(prestamo.ID, {
       "Saldo Pendiente": "0",
       Estado: "Cancelado",
@@ -58,7 +75,7 @@ export const saldarPrestamo = (prestamo, medioPago) =>
               ...cuota,
               estado: "Pagada",
               fechaPago: hoy,
-              ...(medioPago && { medioPago }),
+              ...(medioPago && { medioPago, ...pagoDe(cuota) }),
             },
       ),
     });

@@ -5,22 +5,20 @@ import {
   leerRegistros,
   agregarRegistro,
   actualizarGasto,
+  leerConfig,
 } from "../services/datos";
 import { quienSoy } from "../services/nube";
+import { guardarFijo, omitirFijo } from "../services/planes";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
+import { deFijo, nombreDeFijo } from "../utils/fijos";
+import { avisoDeTope } from "../utils/topes";
 import { Campo, Hoja } from "./comunes";
 import {
   CATEGORIAS,
+  MEDIOS,
   iconoDeCategoria,
   nombreDeCategoria,
 } from "./categoriasGasto";
-
-const MEDIOS = [
-  ["Transferencia", "Transferencia / Mercado Pago"],
-  ["Tarjeta Débito", "Tarjeta de débito"],
-  ["Tarjeta Crédito", "Tarjeta de crédito"],
-  ["Efectivo", "Efectivo"],
-];
 
 // Las versiones viejas guardaban una sola foto, en otros campos.
 export const fotosDe = (gasto) => {
@@ -41,24 +39,35 @@ const medioDe = (gasto) =>
 const quienDe = (gasto) => gasto["Pagado por"] || gasto.PagadoPor || "Juan";
 
 // Un gasto nuevo pide monto y categoría; lo demás viene completo y se puede
-// cambiar. Al editar se muestra todo.
-const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
+// cambiar. Al editar se muestra todo. `pendiente` es un gasto fijo por anotar:
+// { fijo, mes }.
+// `onGuardado` recibe un texto si se llegó al tope de la categoría.
+const FormularioGasto = ({
+  gasto,
+  pendiente,
+  onClose,
+  onGuardado,
+  onOmitido,
+}) => {
+  const fijo = pendiente?.fijo;
+  const previo = gasto || fijo;
+  const [repetir, setRepetir] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mostrarTodo, setMostrarTodo] = useState(!!gasto);
   const [form, setForm] = useState({
     fecha: gasto?.Fecha || hoyTexto(),
-    categoria: gasto ? gasto.Categoría || gasto.Categoria || "Gasto" : "",
-    detalle: gasto?.Detalle && gasto.Detalle !== "-" ? gasto.Detalle : "",
-    monto: gasto?.Monto || "",
-    pagadoPor: gasto ? quienDe(gasto) : quienSoy("Juan"),
-    medioPago: gasto ? medioDe(gasto) : "Transferencia",
+    categoria: previo ? previo.Categoría || previo.Categoria || "Gasto" : "",
+    detalle: previo?.Detalle && previo.Detalle !== "-" ? previo.Detalle : "",
+    monto: previo?.Monto || "",
+    pagadoPor: previo ? quienDe(previo) : quienSoy("Juan"),
+    medioPago: previo ? medioDe(previo) : "Transferencia",
     fotosTicket: gasto ? fotosDe(gasto) : [],
   });
   const cambiar = (cambios) => setForm((previo) => ({ ...previo, ...cambios }));
   const handleChange = (e) => cambiar({ [e.target.name]: e.target.value });
   // Propone el medio de pago y la persona del último gasto cargado a mano.
   useEffect(() => {
-    if (gasto) {
+    if (previo) {
       return;
     }
     leerRegistros("Gastos")
@@ -71,7 +80,7 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
         }
       })
       .catch(() => {});
-  }, [gasto]);
+  }, [previo]);
   const agregarFoto = async (source) => {
     try {
       const foto = await Camera.getPhoto({
@@ -107,6 +116,9 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
     if (!form.categoria) {
       return alert("Elegí una categoría");
     }
+    if (repetir && !form.detalle.trim()) {
+      return alert("Poné un detalle, para reconocerlo cada mes");
+    }
     setGuardando(true);
     try {
       const cantidadFotos = form.fotosTicket.length;
@@ -126,6 +138,26 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
           ticketFotos: form.fotosTicket,
         });
       } else {
+        let origen = {};
+        if (fijo) {
+          origen = deFijo(fijo.ID, pendiente.mes);
+          // El mes que viene propone lo que se pagó ahora.
+          if (String(form.monto) !== String(fijo.Monto)) {
+            await guardarFijo({ ...fijo, Monto: String(form.monto) });
+          }
+        } else if (repetir) {
+          const mes = form.fecha.slice(0, 7);
+          const id = await guardarFijo({
+            Detalle: form.detalle.trim(),
+            Categoría: form.categoria,
+            Monto: String(form.monto),
+            Día: String(Number(form.fecha.slice(8, 10))),
+            "Pagado por": form.pagadoPor,
+            "Medio de Pago": form.medioPago,
+            Desde: mes,
+          });
+          origen = deFijo(id, mes);
+        }
         await agregarRegistro(
           "Gastos",
           [
@@ -138,9 +170,17 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
             textoTicket,
           ],
           form.fotosTicket,
+          origen,
         );
       }
-      onGuardado();
+      const { categoria, fecha } = form;
+      onGuardado(
+        avisoDeTope(
+          { categoria, fecha, nombre: nombreDeCategoria(categoria) },
+          await leerRegistros("Gastos"),
+          await leerConfig(),
+        ),
+      );
     } catch (error) {
       alert("Error: " + error.message);
       setGuardando(false);
@@ -153,7 +193,13 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
   const textoMedio =
     MEDIOS.find(([valor]) => valor === form.medioPago)?.[1] || form.medioPago;
   return (
-    <Hoja titulo={gasto ? "Editar gasto" : "Nuevo gasto"} onClose={onClose}>
+    <Hoja
+      titulo={
+        gasto ? "Editar gasto" : fijo ? nombreDeFijo(fijo) : "Nuevo gasto"
+      }
+      subtitulo={fijo && "Gasto fijo. Si cambió el monto, corregilo."}
+      onClose={onClose}
+    >
       <form className="formulario" onSubmit={guardar} noValidate>
         <Campo etiqueta="Monto ($)">
           <input
@@ -286,6 +332,16 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
             </div>
           </>
         )}
+        {mostrarTodo && !previo && (
+          <label className="casilla">
+            <input
+              type="checkbox"
+              checked={repetir}
+              onChange={(e) => setRepetir(e.target.checked)}
+            />
+            Se repite todos los meses
+          </label>
+        )}
         <button
           type="submit"
           className="btn btn-principal btn-grande"
@@ -297,6 +353,17 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
               ? "Guardar cambios"
               : "Guardar gasto"}
         </button>
+        {fijo && (
+          <button
+            type="button"
+            className="btn"
+            onClick={async () =>
+              onOmitido(await omitirFijo(fijo, pendiente.mes))
+            }
+          >
+            Este mes no lo pago
+          </button>
+        )}
       </form>
     </Hoja>
   );

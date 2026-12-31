@@ -25,6 +25,7 @@ import {
   generarCodigoPrestamo,
   leerCodigoPrestamo,
   importarPrestamo,
+  camposDeMoneda,
 } from "../services/prestamoCompartido";
 import {
   cuotasAlEditar,
@@ -33,6 +34,13 @@ import {
 } from "../utils/cuotas";
 import { quienSoy } from "../services/nube";
 import { nuevoId } from "../utils/fusion";
+import {
+  formatearDe,
+  formatearEn,
+  monedaDe,
+  textoAjuste,
+} from "../utils/moneda";
+import { getDolar, getUva } from "../services/cotizaciones";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { formatearMonto } from "../utils/formato";
 import {
@@ -47,6 +55,33 @@ import {
 import { diasHasta, textoVencimiento, urgencia } from "../utils/vencimientos";
 import { coincide } from "../utils/busqueda";
 import { Buscador, Campo, Hoja, Opciones, Vacio } from "./comunes";
+import CobroPrestamo from "./CobroPrestamo";
+import useUva from "./useUva";
+
+const AYUDA_MONEDA = {
+  ARS: "Se devuelve lo mismo que se prestó.",
+  UVA: "Cada cuota sube igual que la inflación (según la UVA del Banco Central). No es un interés, y al cobrar podés cambiar el monto.",
+  USD: "Las cuotas quedan en dólares. Se pueden pagar en dólares o en pesos.",
+};
+
+const FORM_VACIO = () => ({
+  tipo: "Dado (Presté)",
+  origenDinero: "Efectivo",
+  moneda: "ARS",
+  uvaInicial: "",
+  entrega: "USD",
+  cotizacion: "",
+  familiar: "",
+  telefono: "",
+  monto: "",
+  saldo: "",
+  cantidadCuotas: "1",
+  frecuencia: "Mensual",
+  fechaPrimerVencimiento: vencimientoEnUnMes(),
+  fechaRegistro: hoyTexto(),
+  estado: "Pendiente",
+  observaciones: "",
+});
 
 const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
   const [prestamos, setPrestamos] = useState([]);
@@ -63,24 +98,12 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
   const [masId, setMasId] = useState(null);
   const [filtro, setFiltro] = useState(destino.filtro || "todos");
   const [busqueda, setBusqueda] = useState("");
-  const [saldando, setSaldando] = useState(null);
-  const [medioSaldo, setMedioSaldo] = useState("Efectivo");
+  // { prestamo, cuota }; sin cuota es para saldar todo.
+  const [cobrando, setCobrando] = useState(null);
+  const uvaHoy = useUva(prestamos);
   const registrando = useRef(false);
   const tarjetaDestino = useRef(null);
-  const [form, setForm] = useState({
-    tipo: "Dado (Presté)",
-    origenDinero: "Efectivo",
-    familiar: "",
-    telefono: "",
-    monto: "",
-    saldo: "",
-    cantidadCuotas: "1",
-    frecuencia: "Mensual",
-    fechaPrimerVencimiento: vencimientoEnUnMes(),
-    fechaRegistro: hoyTexto(),
-    estado: "Pendiente",
-    observaciones: "",
-  });
+  const [form, setForm] = useState(FORM_VACIO);
   const [formOriginal, setFormOriginal] = useState(null);
   const cargarPrestamos = async () => {
     try {
@@ -104,20 +127,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
   const abrirNuevo = () => {
     setPrestamoEditando(null);
     setPaso(1);
-    setForm({
-      tipo: "Dado (Presté)",
-      origenDinero: "Efectivo",
-      familiar: "",
-      telefono: "",
-      monto: "",
-      saldo: "",
-      cantidadCuotas: "1",
-      frecuencia: "Mensual",
-      fechaPrimerVencimiento: vencimientoEnUnMes(),
-      fechaRegistro: hoyTexto(),
-      estado: "Pendiente",
-      observaciones: "",
-    });
+    setForm(FORM_VACIO());
     setMostrarFormulario(true);
   };
   const abrirEditar = (prestamo) => {
@@ -129,6 +139,10 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
       tipo:
         prestamo.Tipo || prestamo["Tipo (Dado/Recibido)"] || "Dado (Presté)",
       origenDinero: origenDe(prestamo),
+      moneda: monedaDe(prestamo),
+      uvaInicial: prestamo["UVA inicial"] || "",
+      entrega: "USD",
+      cotizacion: "",
       familiar: prestamo["Familiar/Persona"] || prestamo.Familiar || "",
       telefono: prestamo.Teléfono || prestamo.Telefono || "",
       monto: prestamo["Monto Total"] || prestamo.Monto || "",
@@ -180,20 +194,47 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
       }, 800);
     }
   };
+  // En pesos se anota de un toque. Si no, hay que ver cuánto es hoy.
   const pagar = (prestamo, cuota) =>
-    registrar(
-      () => registrarCuota(prestamo, cuota.numero),
-      `Cuota ${cuota.numero} ${esPrestamoDado(prestamo) ? "cobrada" : "pagada"}`,
-    );
-  const saldar = (medioPago) => {
-    setSaldando(null);
-    return registrar(
-      () => saldarPrestamo(saldando, medioPago),
-      medioPago
-        ? `Préstamo saldado, ${esPrestamoDado(saldando) ? "cobro" : "pago"} anotado`
-        : "Préstamo saldado",
-    );
+    monedaDe(prestamo) === "ARS"
+      ? registrar(
+          () => registrarCuota(prestamo, cuota.numero),
+          `Cuota ${cuota.numero} ${esPrestamoDado(prestamo) ? "cobrada" : "pagada"}`,
+        )
+      : setCobrando({ prestamo, cuota });
+  const confirmarCobro = (medioPago, pago) => {
+    const { prestamo, cuota } = cobrando;
+    const cobro = esPrestamoDado(prestamo);
+    setCobrando(null);
+    return cuota
+      ? registrar(
+          () => registrarCuota(prestamo, cuota.numero, medioPago, pago),
+          `Cuota ${cuota.numero} ${cobro ? "cobrada" : "pagada"}`,
+        )
+      : registrar(
+          () => saldarPrestamo(prestamo, medioPago, pago),
+          medioPago && pago.montoPagado !== 0
+            ? `Préstamo saldado, ${cobro ? "cobro" : "pago"} anotado`
+            : "Préstamo saldado",
+        );
   };
+  const elegirMoneda = async (moneda) => {
+    setForm((previo) => ({ ...previo, moneda }));
+    // Lo que la persona ya haya escrito no se pisa.
+    const completar = (campo, valor) =>
+      valor &&
+      setForm((previo) => ({ ...previo, [campo]: previo[campo] || valor }));
+    if (moneda === "UVA") {
+      completar("uvaInicial", await getUva(form.fechaRegistro));
+    } else if (moneda === "USD") {
+      completar("cotizacion", await getDolar());
+    }
+  };
+  // Con tarjeta siempre salen pesos.
+  const enPesos =
+    form.moneda !== "USD" ||
+    form.origenDinero === "Tarjeta de Crédito" ||
+    form.entrega === "ARS";
   const elegirContacto = async () => {
     try {
       let permisos = await Contacts.checkPermissions();
@@ -261,6 +302,11 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
           Frecuencia: form.frecuencia,
           Observaciones: observaciones,
           Cuotas: cuotas,
+          ...(form.moneda !== monedaDe(prestamoEditando) && {
+            Ajuste: "",
+            "UVA inicial": "",
+          }),
+          ...camposDeMoneda(form.moneda, form.uvaInicial),
         });
       } else {
         const cuotas = generarCuotas(
@@ -285,17 +331,24 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
             JSON.stringify(cuotas),
           ],
           cuotas,
+          camposDeMoneda(form.moneda, form.uvaInicial),
         );
+        const montoPesos =
+          form.moneda === "USD"
+            ? Math.round(form.monto * form.cotizacion * 100) / 100
+            : form.monto;
         const esDado =
           form.tipo.includes("Dado") || form.tipo.includes("Presté");
         const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
-        if (esDado) {
+        if (!enPesos) {
+          // Se entregaron dólares: los pesos disponibles no cambian.
+        } else if (esDado) {
           if (form.origenDinero === "Tarjeta de Crédito") {
             await agregarRegistro("Gastos", [
               form.fechaRegistro,
               "Préstamos / Tarjeta",
               `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
-              form.monto,
+              montoPesos,
               quienSoy("Juan"),
               "Tarjeta de Crédito",
               "-",
@@ -305,7 +358,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
               form.fechaRegistro,
               "Préstamos",
               `Préstamo otorgado a ${form.familiar} (${id})`,
-              form.monto,
+              montoPesos,
               quienSoy("Juan"),
               "Efectivo",
               "-",
@@ -316,7 +369,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
             form.fechaRegistro,
             "Préstamo Recibido",
             `Préstamo recibido de ${form.familiar} (${id})`,
-            form.monto,
+            montoPesos,
             quienSoy("Juan"),
             form.origenDinero === "Tarjeta de Crédito"
               ? "Tarjeta de Crédito"
@@ -333,6 +386,11 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
       setGuardando(false);
     }
   };
+  // Una cuota pagada muestra lo que se pagó; una pendiente, lo que es hoy.
+  const montoDeCuota = (prestamo, cuota) =>
+    monedaDe(prestamo) === "UVA" && cuota.estado === "Pagada"
+      ? formatearMonto(cuota.montoPagado ?? cuota.monto)
+      : formatearDe(prestamo, cuota.monto, uvaHoy);
   const enviarWhatsApp = (prestamo, cuota) => {
     const telefono = String(
       prestamo.Teléfono || prestamo.Telefono || prestamo.telefono || "",
@@ -346,13 +404,11 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
       prestamo.Familiar ||
       prestamo.Persona ||
       "Familiar";
-    const saldo = parseFloat(
-      prestamo["Saldo Pendiente"] ||
-        prestamo.Saldo ||
-        prestamo["Monto Total"] ||
-        prestamo.Monto ||
-        0,
-    ).toLocaleString();
+    const saldo = formatearDe(prestamo, saldoDe(prestamo), uvaHoy);
+    const ajustado =
+      monedaDe(prestamo) === "UVA"
+        ? `\n📈 Ajustado por inflación al ${formatearFecha(hoyTexto())}`
+        : "";
     const totalCuotas = (
       Array.isArray(prestamo.Cuotas) && prestamo.Cuotas.length > 0
         ? prestamo.Cuotas
@@ -368,7 +424,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
     ).length;
     let mensaje = "";
     if (cuota) {
-      const montoTexto = parseFloat(cuota.monto || 0).toLocaleString();
+      const montoTexto = montoDeCuota(prestamo, cuota);
       const estadoTexto =
         cuota.estado === "Pagada" ? "✅ Pagada" : "⏳ Pendiente de pago";
       if (esDado) {
@@ -376,9 +432,9 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
 
 📌 *Préstamo Otorgado*
 🔢 Cuota: *${cuota.numero} de ${totalCuotas}*
-💵 Valor de cuota: *$${montoTexto}*
+💵 Valor de cuota: *${montoTexto}*
 📅 Vencimiento: *${formatearFecha(cuota.fechaVencimiento)}*
-⏳ Saldo total restante: *$${saldo}*
+⏳ Saldo total restante: *${saldo}*${ajustado}
 🏷️ Estado: *${estadoTexto}*
 
 Cualquier duda avisame! 🙌`;
@@ -387,24 +443,22 @@ Cualquier duda avisame! 🙌`;
 
 📌 *Préstamo Recibido*
 🔢 Cuota: *${cuota.numero} de ${totalCuotas}*
-💵 Valor de cuota: *$${montoTexto}*
+💵 Valor de cuota: *${montoTexto}*
 📅 Vencimiento: *${formatearFecha(cuota.fechaVencimiento)}*
-⏳ Saldo total pendiente: *$${saldo}*
+⏳ Saldo total pendiente: *${saldo}*${ajustado}
 🏷️ Estado: *${estadoTexto}*
 
 Muchas gracias! 🙏`;
       }
     } else {
-      const montoTexto = parseFloat(
-        prestamo["Monto Total"] || prestamo.Monto || 0,
-      ).toLocaleString();
+      const montoTexto = formatearEn(monedaDe(prestamo), montoDe(prestamo));
       if (esDado) {
         mensaje = `Hola ${persona}! Te paso el resumen del registro familiar:
 
 📌 *Préstamo Otorgado*
 📅 Fecha: ${formatearFecha(prestamo.Fecha)}
-💵 Monto original: $${montoTexto}
-⏳ Saldo pendiente: $${saldo}
+💵 Monto original: ${montoTexto}
+⏳ Saldo pendiente: ${saldo}${ajustado}
 🏷️ Estado: *${prestamo.Estado || "Pendiente"}*
 
 Cualquier duda avisame! 🙌`;
@@ -413,8 +467,8 @@ Cualquier duda avisame! 🙌`;
 
 📌 *Préstamo Recibido*
 📅 Fecha: ${formatearFecha(prestamo.Fecha)}
-💵 Monto que me prestaste: $${montoTexto}
-⏳ Saldo pendiente: $${saldo}
+💵 Monto que me prestaste: ${montoTexto}
+⏳ Saldo pendiente: ${saldo}${ajustado}
 🏷️ Estado: *${prestamo.Estado || "Pendiente"}*
 
 Muchas gracias! 🙏`;
@@ -458,16 +512,14 @@ Muchas gracias! 🙏`;
         .toLowerCase()
         .includes("presté");
     const codigo = generarCodigoPrestamo(prestamo, quienSoy("Yo"));
-    const montoTexto = parseFloat(
-      prestamo["Monto Total"] || prestamo.Monto || 0,
-    ).toLocaleString();
+    const montoTexto = formatearEn(monedaDe(prestamo), montoDe(prestamo));
     const totalCuotas =
       Array.isArray(prestamo.Cuotas) && prestamo.Cuotas.length > 0
         ? prestamo.Cuotas.length
         : 1;
     let mensaje = `🤝 *Registro Familiar Compartido*
 `;
-    mensaje += `Hola ${persona}! Te comparto el registro del préstamo de *$${montoTexto}* (${totalCuotas} cuotas) para tu app de Finanzas Familiares:
+    mensaje += `Hola ${persona}! Te comparto el registro del préstamo de *${montoTexto}* (${totalCuotas} cuotas) para tu app de Finanzas Familiares:
 
 `;
     mensaje += `📲 *Para agregarlo a tu app:*
@@ -576,11 +628,20 @@ ${codigo}
           <div className="prestamo-saldo">
             <small>{saldado ? "Saldado" : esDado ? "Te debe" : "Debés"}</small>
             <strong className={saldado ? "" : esDado ? "entra" : "sale"}>
-              {formatearMonto(saldado ? montoDe(prestamo) : saldoDe(prestamo))}
+              {saldado
+                ? formatearEn(monedaDe(prestamo), montoDe(prestamo))
+                : formatearDe(prestamo, saldoDe(prestamo), uvaHoy)}
             </strong>
-            {!saldado && <small>de {formatearMonto(montoDe(prestamo))}</small>}
+            {!saldado && (
+              <small>
+                de {formatearDe(prestamo, montoDe(prestamo), uvaHoy)}
+              </small>
+            )}
           </div>
         </div>
+        {!saldado && monedaDe(prestamo) === "UVA" && (
+          <p className="nota">{textoAjuste(prestamo, uvaHoy)}</p>
+        )}
         <div className="avance">
           <div className="avance-barra">
             <div style={{ width: `${(pagadas / cuotas.length) * 100}%` }} />
@@ -594,7 +655,7 @@ ${codigo}
           <div className={`proxima ${urgencia(proxima.fechaVencimiento)}`}>
             <div>
               <strong>
-                Cuota {proxima.numero}: {formatearMonto(proxima.monto)}
+                Cuota {proxima.numero}: {montoDeCuota(prestamo, proxima)}
               </strong>
               <small>{textoVencimiento(proxima.fechaVencimiento)}</small>
             </div>
@@ -614,7 +675,7 @@ ${codigo}
                 <li key={cuota.numero}>
                   <div>
                     <strong>
-                      Cuota {cuota.numero}: {formatearMonto(cuota.monto)}
+                      Cuota {cuota.numero}: {montoDeCuota(prestamo, cuota)}
                     </strong>
                     <small
                       className={
@@ -688,7 +749,7 @@ ${codigo}
               <Pencil size={16} /> Editar
             </button>
             {!saldado && (
-              <button className="btn" onClick={() => setSaldando(prestamo)}>
+              <button className="btn" onClick={() => setCobrando({ prestamo })}>
                 <CheckCheck size={16} /> Marcar como saldado
               </button>
             )}
@@ -796,7 +857,30 @@ ${codigo}
           )}
           {paso === 2 && (
             <div className="formulario">
-              <Campo etiqueta="Monto total ($)">
+              {prestamoEditando && form.moneda === "USD" ? (
+                <p className="nota">Este préstamo es en dólares.</p>
+              ) : (
+                <>
+                  <Opciones
+                    etiqueta="¿En qué se devuelve?"
+                    valor={form.moneda}
+                    onChange={elegirMoneda}
+                    opciones={[
+                      ["ARS", "Pesos"],
+                      ["UVA", "Pesos con inflación"],
+                      ...(prestamoEditando ? [] : [["USD", "Dólares"]]),
+                    ]}
+                  />
+                  <p className="nota">{AYUDA_MONEDA[form.moneda]}</p>
+                </>
+              )}
+              <Campo
+                etiqueta={
+                  form.moneda === "USD"
+                    ? "Monto total (US$)"
+                    : "Monto total ($)"
+                }
+              >
                 <input
                   type="number"
                   inputMode="decimal"
@@ -808,6 +892,55 @@ ${codigo}
                   onChange={handleChange}
                 />
               </Campo>
+              {form.moneda === "UVA" && (
+                <Campo
+                  etiqueta={`Valor de la UVA el ${formatearFecha(form.fechaRegistro)}`}
+                  ayuda="Se completa solo si hay internet."
+                >
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    name="uvaInicial"
+                    value={form.uvaInicial}
+                    onChange={handleChange}
+                  />
+                </Campo>
+              )}
+              {form.moneda === "USD" && !prestamoEditando && (
+                <>
+                  {form.origenDinero !== "Tarjeta de Crédito" && (
+                    <Opciones
+                      etiqueta="¿Qué se entregó?"
+                      valor={form.entrega}
+                      onChange={(entrega) => setForm({ ...form, entrega })}
+                      opciones={[
+                        ["USD", "Dólares"],
+                        ["ARS", "Pesos"],
+                      ]}
+                    />
+                  )}
+                  {enPesos ? (
+                    <Campo
+                      etiqueta="Cotización del dólar ($)"
+                      ayuda="Propone el blue, venta. Podés cambiarla."
+                    >
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        name="cotizacion"
+                        value={form.cotizacion}
+                        onChange={handleChange}
+                      />
+                    </Campo>
+                  ) : (
+                    <p className="nota">
+                      No cambia tu dinero disponible, que está en pesos.
+                    </p>
+                  )}
+                </>
+              )}
               <div className="dos-columnas">
                 <Campo etiqueta="Cuotas">
                   <input
@@ -867,6 +1000,17 @@ ${codigo}
                     if (!form.monto || parseFloat(form.monto) <= 0) {
                       return alert("Ingresá un monto válido");
                     }
+                    if (form.moneda === "UVA" && !(form.uvaInicial > 0)) {
+                      return alert("Falta el valor de la UVA");
+                    }
+                    if (
+                      form.moneda === "USD" &&
+                      !prestamoEditando &&
+                      enPesos &&
+                      !(form.cotizacion > 0)
+                    ) {
+                      return alert("Falta la cotización del dólar");
+                    }
                     setPaso(3);
                   }}
                 >
@@ -882,11 +1026,18 @@ ${codigo}
                   {form.tipo.includes("Dado") ? "Le prestás a" : "Te presta"}
                 </small>
                 <h3>{form.familiar}</h3>
-                <strong>{formatearMonto(form.monto)}</strong>
+                <strong>{formatearEn(form.moneda, form.monto)}</strong>
                 <p className="nota">
                   {form.origenDinero === "Tarjeta de Crédito"
                     ? "Con tarjeta de crédito"
-                    : "En efectivo o transferencia"}
+                    : enPesos
+                      ? "En efectivo o transferencia"
+                      : "Entregado en dólares"}
+                  {form.moneda === "UVA" && ", se ajusta por inflación"}
+                  {!prestamoEditando &&
+                    form.moneda === "USD" &&
+                    enPesos &&
+                    `, son ${formatearMonto(form.monto * form.cotizacion)}`}
                 </p>
               </div>
               <ul className="cuotas cuotas-previas">
@@ -900,7 +1051,9 @@ ${codigo}
                           : `Vence el ${formatearFecha(cuota.fechaVencimiento)}`}
                       </small>
                     </div>
-                    <span className="monto">{formatearMonto(cuota.monto)}</span>
+                    <span className="monto">
+                      {formatearEn(form.moneda, cuota.monto)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -926,44 +1079,13 @@ ${codigo}
         </Hoja>
       )}
 
-      {saldando && (
-        <Hoja
-          titulo={
-            esPrestamoDado(saldando)
-              ? `¿${personaDe(saldando)} te pagó lo que faltaba?`
-              : `¿Le pagaste a ${personaDe(saldando)} lo que faltaba?`
-          }
-          onClose={() => setSaldando(null)}
-        >
-          <div className="formulario">
-            <div className="repaso">
-              <small>Falta</small>
-              <div>
-                <strong>{formatearMonto(saldoDe(saldando))}</strong>
-              </div>
-            </div>
-            <Opciones
-              etiqueta="¿Cómo se pagó?"
-              valor={medioSaldo}
-              onChange={setMedioSaldo}
-              opciones={[
-                ["Efectivo", "Efectivo"],
-                ["Transferencia", "Transferencia"],
-              ]}
-            />
-            <button
-              className="btn btn-principal btn-grande"
-              onClick={() => saldar(medioSaldo)}
-            >
-              {esPrestamoDado(saldando)
-                ? "Sí, anotar el cobro"
-                : "Sí, anotar el pago"}
-            </button>
-            <button className="btn" onClick={() => saldar("")}>
-              No, cerrarlo sin anotar dinero
-            </button>
-          </div>
-        </Hoja>
+      {cobrando && (
+        <CobroPrestamo
+          {...cobrando}
+          uvaHoy={uvaHoy}
+          onConfirmar={confirmarCobro}
+          onClose={() => setCobrando(null)}
+        />
       )}
 
       {mostrarImportar && (
@@ -980,7 +1102,12 @@ ${codigo}
                     ? "Yo presté"
                     : "Me prestaron"}
                 </h3>
-                <strong>{formatearMonto(prestamoImportado.montoTotal)}</strong>
+                <strong>
+                  {formatearEn(
+                    prestamoImportado.moneda,
+                    prestamoImportado.montoTotal,
+                  )}
+                </strong>
                 <p className="nota">
                   {prestamoImportado.cuotas?.length || 1}{" "}
                   {(prestamoImportado.cuotas?.length || 1) === 1

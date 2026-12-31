@@ -4,7 +4,7 @@ import { ls } from "./entorno.js";
 import { hoyTexto } from "../src/utils/fecha.js";
 import { correrMes, resumenDelMes } from "../src/utils/mes.js";
 import { coincide } from "../src/utils/busqueda.js";
-import { avisosDeCuotas } from "../src/utils/avisos.js";
+import { proximosAvisos } from "../src/utils/avisos.js";
 
 ls.setItem(
   "ff_local_db_prestamos",
@@ -107,7 +107,7 @@ test("la búsqueda ignora acentos y puntos de miles", () => {
 });
 
 test("avisa el día anterior y el mismo día, sin decir montos", () => {
-  const avisos = avisosDeCuotas(
+  const avisos = proximosAvisos(
     [
       {
         ID: "P-9",
@@ -119,6 +119,8 @@ test("avisa el día anterior y el mismo día, sin decir montos", () => {
         ],
       },
     ],
+    [],
+    [],
     new Date(2026, 11, 31, 9, 0),
   );
   assert.deepEqual(

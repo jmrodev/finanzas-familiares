@@ -19,6 +19,13 @@ export const CATEGORIAS = [
   ["Varios / Hogar", "Hogar y varios"],
 ];
 
+export const MEDIOS = [
+  ["Transferencia", "Transferencia / Mercado Pago"],
+  ["Tarjeta Débito", "Tarjeta de débito"],
+  ["Tarjeta Crédito", "Tarjeta de crédito"],
+  ["Efectivo", "Efectivo"],
+];
+
 const ICONOS = [
   ["Supermercado", ShoppingCart],
   ["Servicios", Lightbulb],

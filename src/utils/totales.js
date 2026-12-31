@@ -1,17 +1,23 @@
+import { monedaDe, montoHoy } from "./moneda.js";
 import { esPrestamoDado, saldoDe } from "./prestamo.js";
 
-export const calcularTotales = (prestamos, gastos, ingresos) => {
+// Lo prestado en dólares va aparte: no se suma con los pesos.
+export const calcularTotales = (prestamos, gastos, ingresos, uvaHoy) => {
   const totales = {
     meDeben: 0,
     yoDebo: 0,
+    meDebenUSD: 0,
+    yoDeboUSD: 0,
     salidas: 0,
     tarjeta: 0,
     entradas: 0,
   };
   prestamos.forEach((prestamo) => {
-    const saldo = saldoDe(prestamo);
+    const saldo = montoHoy(prestamo, saldoDe(prestamo), uvaHoy);
+    const moneda = monedaDe(prestamo) === "USD" ? "USD" : "";
     if (saldo > 0) {
-      totales[esPrestamoDado(prestamo) ? "meDeben" : "yoDebo"] += saldo;
+      totales[(esPrestamoDado(prestamo) ? "meDeben" : "yoDebo") + moneda] +=
+        saldo;
     }
   });
   gastos.forEach((gasto) => {
