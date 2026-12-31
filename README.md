@@ -77,6 +77,8 @@ Para activarla en Firebase, una sola vez:
 4. En la app, Ajustes > Leer tickets con IA > Probar conexión.
 5. Opcional, cuando ya funcione: en AI Logic > Settings, activar "Authenticated-users mode", para que solo entren cuentas con sesión iniciada.
 
+Si la prueba falla, el mensaje dice la causa y "Copiar detalle" copia el error original. Después de un rechazo, el SDK de Firebase no vuelve a preguntar por horas ("Too many attempts"): al corregir algo en la consola, cerrar la app del todo antes de probar otra vez.
+
 **No exigir App Check para Firestore ni Authentication:** la sincronización no manda ese comprobante y dejaría de andar.
 
 ## Cómo se unen los datos

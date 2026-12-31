@@ -897,8 +897,18 @@ small.pagada svg {
   font-size: 14px;
   color: var(--pronto);
 }
-.ajuste details p {
+.prueba-detalle {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.prueba-detalle p {
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
 }
 .datos-previos {
   display: flex;
