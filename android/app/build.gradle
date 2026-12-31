@@ -16,6 +16,14 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        debug {
+            // La compilación automática indica acá la firma de la app.
+            if (System.getenv("FIRMA_KEYSTORE")) {
+                storeFile file(System.getenv("FIRMA_KEYSTORE"))
+            }
+        }
+    }
     buildTypes {
         // Se instala al lado de la app real, sin reemplazarla.
         prueba {

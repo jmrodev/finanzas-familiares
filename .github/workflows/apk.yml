@@ -18,7 +18,8 @@ concurrency:
 env:
   VERSION: 1.0.${{ github.run_number }}
   # SHA-1 de la firma de la app. Con otra, el celular no deja actualizar.
-  FIRMA_SHA1: 253b4339c7462f4ea19df66149fefdaa44c30b1a
+  FIRMA_APP: 253b4339c7462f4ea19df66149fefdaa44c30b1a
+  FIRMA_KEYSTORE: ${{ github.workspace }}/firma.keystore
 
 jobs:
   apk:
@@ -53,8 +54,18 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$CLAVES_ENV" > .env
-          mkdir -p ~/.android
-          printf '%s' "$FIRMA_BASE64" | base64 -d > ~/.android/debug.keystore
+          printf '%s' "$FIRMA_BASE64" | base64 -d > "$FIRMA_KEYSTORE"
+      - name: Crear una firma de descarte
+        if: env.PUBLICAR != 'true'
+        run: keytool -genkeypair -keystore "$FIRMA_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname "CN=Prueba"
+      - name: Leer la firma
+        run: |
+          sha1=$(keytool -list -v -keystore "$FIRMA_KEYSTORE" -storepass android -alias androiddebugkey | sed -n 's/.*SHA1: //p' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$PUBLICAR" = true ] && [ "$sha1" != "$FIRMA_APP" ]; then
+            echo "::error::El secreto FIRMA_BASE64 no tiene la firma de la app."
+            exit 1
+          fi
+          echo "FIRMA_SHA1=$sha1" >> "$GITHUB_ENV"
 
       - run: npm ci
       - run: npm test
@@ -65,10 +76,10 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon -PversionCode=${{ github.run_number }} -PversionName="$VERSION"
 
       - name: Comprobar la firma
-        if: env.PUBLICAR == 'true'
         run: |
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee firma.txt
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk > firma.txt
+          grep digest firma.txt
           grep -q "SHA-1 digest: $FIRMA_SHA1" firma.txt || { echo "::error::El APK quedó con otra firma."; exit 1; }
 
       - name: Publicar
