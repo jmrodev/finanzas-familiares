@@ -13,13 +13,8 @@ import { enviarCopia } from "./planilla.js";
 
 // Firebase es la fuente principal. Lo que está en el celular es la copia de
 // trabajo: se escribe primero acá, funciona sin conexión y después se sube.
-export const HOJAS = ["Prestamos", "Gastos", "Ingresos"];
-
-const CLAVE_PRESTAMOS = "ff_local_db_prestamos";
-
-const CLAVE_GASTOS = "ff_local_db_gastos";
-
-const CLAVE_INGRESOS = "ff_local_db_ingresos";
+// "Config" guarda lo que no es un movimiento, como topes y gastos fijos.
+export const HOJAS = ["Prestamos", "Gastos", "Ingresos", "Config"];
 
 // Cola de la app original. Sus registros ya están en las listas de arriba.
 const CLAVE_COLA_VIEJA = "ff_local_pending_queue";
@@ -38,12 +33,7 @@ export const setUrlScript = (url) => {
   localStorage.setItem(CLAVE_URL_SCRIPT, (url || "").trim());
 };
 
-export const claveDeHoja = (hoja) =>
-  hoja === "Prestamos"
-    ? CLAVE_PRESTAMOS
-    : hoja === "Ingresos"
-      ? CLAVE_INGRESOS
-      : CLAVE_GASTOS;
+export const claveDeHoja = (hoja) => `ff_local_db_${hoja.toLowerCase()}`;
 
 const oyentes = new Set();
 // Avisa cuando cambian los datos por algo que no hizo esta pantalla: llegó un
@@ -105,16 +95,18 @@ export const prepararDatos = () => {
 const esValido = (hoja, registro) =>
   !registro || typeof registro != "object" || registro._borrado
     ? false
-    : hoja === "Prestamos"
-      ? !!registro["Familiar/Persona"] ||
-        !!registro.Familiar ||
-        !!registro.Persona ||
-        parseFloat(registro.Monto) > 0 ||
-        parseFloat(registro["Monto Total"]) > 0
-      : parseFloat(registro.Monto) > 0 ||
-        !!registro.Detalle ||
-        !!registro.Categoría ||
-        !!registro.Categoria;
+    : hoja === "Config"
+      ? true
+      : hoja === "Prestamos"
+        ? !!registro["Familiar/Persona"] ||
+          !!registro.Familiar ||
+          !!registro.Persona ||
+          parseFloat(registro.Monto) > 0 ||
+          parseFloat(registro["Monto Total"]) > 0
+        : parseFloat(registro.Monto) > 0 ||
+          !!registro.Detalle ||
+          !!registro.Categoría ||
+          !!registro.Categoria;
 
 // Las fotos solo se cargan si se piden, porque pesan.
 export const leerRegistros = async (hoja, { fotos = false } = {}) => {
@@ -332,6 +324,21 @@ export const eliminarPrestamo = (id) => eliminar("Prestamos", id);
 export const eliminarGasto = (id) => eliminar("Gastos", id);
 export const eliminarIngreso = (id) => eliminar("Ingresos", id);
 
+export const leerConfig = () => leerRegistros("Config");
+// Crea el registro o lo reemplaza completo. Un id de Firebase no admite barras.
+export const guardarConfig = async (id, datos) => {
+  await prepararDatos();
+  const ID = String(id).replace(/\//g, "-");
+  const registros = leerTodo("Config");
+  const { _updatedAt, _subido } = registros.find((r) => r.ID === ID) || {};
+  const nuevo = marcarCambio({ ...datos, ID, _updatedAt, _subido });
+  guardarTodo("Config", [nuevo, ...registros.filter((r) => r.ID !== ID)]);
+  sincronizarCola();
+  return { success: true, id: ID };
+};
+export const eliminarConfig = (id) =>
+  eliminar("Config", String(id).replace(/\//g, "-"));
+
 // Une lo que llegó de Firebase con lo del celular. Si había dos versiones
 // distintas de un registro, la que no queda se guarda en "descartados".
 export const recibirDeFirebase = async (hoja, remotos) => {
@@ -384,6 +391,7 @@ const CLAVES_RESPALDO = {
   Prestamos: "prestamos",
   Gastos: "gastos",
   Ingresos: "ingresos",
+  Config: "config",
 };
 
 export const armarRespaldo = async () => {

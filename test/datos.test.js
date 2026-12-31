@@ -56,3 +56,16 @@ test("rechaza un archivo que no es un respaldo", async () => {
   await assert.rejects(datos.restaurarRespaldo("hola"), /no es un respaldo/);
   await assert.rejects(datos.restaurarRespaldo('{"a":1}'), /no es un respaldo/);
 });
+test("la configuración se reemplaza, se borra y se vuelve a crear", async () => {
+  await datos.guardarConfig("tope-Super / Comida", { monto: 1, viejo: true });
+  await datos.guardarConfig("tope-Super / Comida", { monto: 2 });
+  const [tope, ...resto] = await datos.leerConfig();
+  assert.equal(resto.length, 0);
+  assert.equal(tope.ID, "tope-Super - Comida");
+  assert.equal(tope.monto, 2);
+  assert.equal(tope.viejo, undefined);
+  await datos.eliminarConfig("tope-Super / Comida");
+  assert.equal((await datos.leerConfig()).length, 0);
+  await datos.guardarConfig("tope-Super / Comida", { monto: 3 });
+  assert.equal((await datos.leerConfig())[0].monto, 3);
+});

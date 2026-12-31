@@ -22,6 +22,7 @@ const COLECCIONES = {
   Prestamos: "prestamos",
   Gastos: "gastos",
   Ingresos: "ingresos",
+  Config: "config",
 };
 const CLAVE_CUENTA = "ff_datos_cuenta";
 // Un documento de Firestore admite hasta 1 MiB; las fotos van en partes.

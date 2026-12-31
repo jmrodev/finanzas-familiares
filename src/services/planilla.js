@@ -1,5 +1,5 @@
 import { calcularHuella } from "./almacen.js";
-import { getUrlScript, HOJAS, leerRegistros } from "./datos.js";
+import { getUrlScript, leerRegistros } from "./datos.js";
 import { estaAlDia, getUid } from "./nube.js";
 
 // La planilla es una copia para consultar: la app la escribe completa y nunca
@@ -79,7 +79,7 @@ const enviar = async (forzar) => {
   }
   const cuenta = getUid();
   const hojas = {};
-  for (const hoja of HOJAS) {
+  for (const hoja of Object.keys(FILAS)) {
     hojas[hoja] = (await leerRegistros(hoja)).map(FILAS[hoja]);
   }
   const totales = {
