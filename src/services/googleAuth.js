@@ -1,13 +1,18 @@
 import { GoogleAuth } from "@codetrix-studio/capacitor-google-auth";
-import { GoogleAuthProvider, signInWithCredential } from "firebase/auth";
-import { auth } from "./firebase";
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signOut,
+} from "firebase/auth";
+import { auth, db } from "./firebase";
+import { conectarNube, getEstadoNube } from "./nube";
 
 const CLAVE_SYNC_GOOGLE = "ff_google_sync_active";
 
 const CLAVE_ID_PLANILLA = "ff_user_sheet_id";
 
 export const estaSincronizado = () =>
-  localStorage.getItem(CLAVE_SYNC_GOOGLE) === "true";
+  ["conectando", "conectado"].includes(getEstadoNube().modo);
 
 export const limpiarSincronizacion = () => {
   localStorage.removeItem(CLAVE_SYNC_GOOGLE);
@@ -36,21 +41,21 @@ export const iniciarSesionGoogle = async () => {
   try {
     const usuario = await GoogleAuth.signIn();
     const idToken = usuario.authentication?.idToken;
-    let uid = usuario.id || usuario.userId;
-    if (idToken) {
-      try {
-        const credencial = GoogleAuthProvider.credential(idToken);
-        uid = (await signInWithCredential(auth, credencial)).user.uid;
-      } catch (a) {
-        console.warn("Firebase signInWithCredential warning:", a.message);
-      }
+    // Sin sesión de Firebase no hay dónde guardar: tiene que fallar a la vista.
+    if (!idToken) throw new Error("Google no devolvió la credencial.");
+    const credencial = GoogleAuthProvider.credential(idToken);
+    const { user } = await signInWithCredential(auth, credencial);
+    conectarNube(db, user);
+    const { modo, error } = getEstadoNube();
+    if (modo === "otra-cuenta") {
+      await cerrarSesionGoogle();
+      throw new Error(error);
     }
     return {
-      uid,
+      uid: user.uid,
       email: usuario.email,
       displayName: usuario.name || usuario.givenName || "Usuario Google",
       photoURL: usuario.imageUrl,
-      idToken,
     };
   } catch (e) {
     console.warn("Native Google Auth Error:", e);
@@ -60,6 +65,7 @@ export const iniciarSesionGoogle = async () => {
 
 export const cerrarSesionGoogle = async () => {
   try {
+    await signOut(auth);
     if (inicializado) {
       await GoogleAuth.signOut().catch(() => {});
     }

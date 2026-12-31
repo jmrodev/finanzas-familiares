@@ -1,4 +1,5 @@
-import { agregarRegistro } from "./datos";
+import { nuevoId } from "../utils/fusion.js";
+import { agregarRegistro } from "./datos.js";
 
 export const generarCodigoPrestamo = (prestamo, emisor = "Yo") => {
   const esDado =
@@ -50,7 +51,7 @@ export const leerCodigoPrestamo = (codigo) => {
 };
 
 export const importarPrestamo = async (datos, nombre) => {
-  const id = `P-IMP-${Date.now().toString().slice(-4)}`;
+  const id = nuevoId("Prestamos").replace("P-", "P-IMP-");
   const persona = nombre || datos.emisorNombre || "Familiar";
   const valores = [
     id,

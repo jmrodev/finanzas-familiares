@@ -10,7 +10,7 @@ import { confirmarConHuella } from "../services/biometria";
 import { formatearFecha } from "../utils/fecha";
 import { labelStyle, inputStyle } from "./estilosFormulario";
 
-const Gastos = ({ onDataChanged }) => {
+const Gastos = ({ refreshKey, onDataChanged }) => {
   const [gastos, setGastos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -28,8 +28,7 @@ const Gastos = ({ onDataChanged }) => {
   });
   const cargarGastos = async () => {
     try {
-      setCargando(true);
-      const datos = await leerRegistros("Gastos");
+      const datos = await leerRegistros("Gastos", { fotos: true });
       setGastos(datos);
     } catch (v) {
       console.error(v);
@@ -39,7 +38,7 @@ const Gastos = ({ onDataChanged }) => {
   };
   useEffect(() => {
     cargarGastos();
-  }, []);
+  }, [refreshKey]);
   const abrirNuevo = () => {
     setGastoEditando(null);
     setForm({
@@ -110,7 +109,9 @@ const Gastos = ({ onDataChanged }) => {
   const sacarFoto = async () => {
     try {
       const foto = await Camera.getPhoto({
-        quality: 85,
+        // Alcanza para leer un ticket y pesa poco.
+        quality: 70,
+        width: 1600,
         allowEditing: false,
         resultType: CameraResultType.Base64,
         source: CameraSource.Camera,
@@ -129,7 +130,9 @@ const Gastos = ({ onDataChanged }) => {
   const elegirDeGaleria = async () => {
     try {
       const foto = await Camera.getPhoto({
-        quality: 85,
+        // Alcanza para leer un ticket y pesa poco.
+        quality: 70,
+        width: 1600,
         allowEditing: false,
         resultType: CameraResultType.Base64,
         source: CameraSource.Photos,

@@ -1,11 +1,6 @@
 import { useState } from "react";
 import { Share } from "@capacitor/share";
-import {
-  getUsuarioSesion,
-  setUsuarioSesion,
-  subirTodoAFirestore,
-  descargarDeFirestore,
-} from "../services/firebase";
+import { getUsuarioSesion, setUsuarioSesion } from "../services/firebase";
 import { getUrlScript, setUrlScript, recrearPlanilla } from "../services/datos";
 import {
   estaSincronizado,
@@ -13,6 +8,7 @@ import {
   iniciarSesionGoogle,
   cerrarSesionGoogle,
 } from "../services/googleAuth";
+import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
 import codigoAppsScript from "../../apps-script/Codigo.gs?raw";
 
@@ -32,13 +28,11 @@ const AjustesNube = ({ onClose, onSaved }) => {
       setUsuario(nuevoUsuario);
       setUsuarioSesion(nuevoUsuario);
       setSincronizado(true);
-      await descargarDeFirestore();
-      await subirTodoAFirestore();
       if (onSaved) {
         onSaved();
       }
       alert(
-        `¡Bienvenido ${nuevoUsuario.displayName}! Conectado a Google Cloud y sincronizado.`,
+        `¡Bienvenido ${nuevoUsuario.displayName}! Tus datos se están uniendo con los de la nube.`,
       );
     } catch (v) {
       console.error("Error login Google:", v);
@@ -75,16 +69,16 @@ const AjustesNube = ({ onClose, onSaved }) => {
     if (
       window.confirm(`¡Planilla vinculada con éxito!
 
-¿Querés recrear ahora tu planilla de Google Sheets con todos tus préstamos, gastos e ingresos de la App?`)
+¿Querés copiar ahora todos tus préstamos, gastos e ingresos a la planilla? Reemplaza lo que hay en esas hojas; el script guarda antes una copia.`)
     ) {
       setRecreando(true);
       try {
         const resultado = await recrearPlanilla();
         alert(
-          `¡Listo! Se recreó tu Google Sheet con ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
+          `¡Listo! Se copiaron a tu planilla ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
         );
       } catch (v) {
-        alert("Error recreando Google Sheet: " + v.message);
+        alert("No se pudo copiar a la planilla: " + v.message);
       } finally {
         setRecreando(false);
       }
@@ -202,7 +196,7 @@ Listo!`;
               marginBottom: "6px",
             }}
           >
-            Opción 1 • Nube Automática (Recomendada)
+            Tus datos • Cuenta de Google
           </div>
           {sincronizado ? (
             <div
@@ -355,7 +349,7 @@ Listo!`;
                   textTransform: "uppercase",
                 }}
               >
-                Opción 2 • Planilla Google Sheets (Excel)
+                Copia para consultar • Google Sheets
               </div>
               <div
                 style={{
@@ -567,6 +561,7 @@ Listo!`;
             </div>
           )}
         </div>
+        <RespaldoDatos />
         <div
           style={{
             marginTop: "16px",

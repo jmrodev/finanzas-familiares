@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import {
-  getUrlScript,
   getColaPendiente,
   sincronizarCola,
   refrescarPlanilla,
+  alCambiarDatos,
 } from "./services/datos";
+import { alCambiarNube, getEstadoNube } from "./services/nube";
 import { confirmarConHuella } from "./services/biometria";
 import PanelResumen from "./components/PanelResumen";
 import Prestamos from "./components/Prestamos";
@@ -19,6 +20,7 @@ function App() {
   const [pendientes, setPendientes] = useState(0);
   const [sincronizando, setSincronizando] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
   const refrescar = () => {
@@ -57,6 +59,13 @@ function App() {
       }
     });
     actualizarPendientes();
+    const dejarDeEscuchar = [
+      alCambiarDatos(refrescar),
+      alCambiarNube(() => {
+        setNube(getEstadoNube());
+        actualizarPendientes();
+      }),
+    ];
     const alConectar = () => {
       setOnline(true);
       sincronizar();
@@ -73,6 +82,7 @@ function App() {
       }
     }, 15000);
     return () => {
+      dejarDeEscuchar.forEach((dejar) => dejar());
       window.removeEventListener("online", alConectar);
       window.removeEventListener("offline", alDesconectar);
       clearInterval(intervalo);
@@ -212,8 +222,14 @@ function App() {
                   marginTop: "2px",
                 }}
               >
-                {getUrlScript() ? "☁️ Conectado a Sheets" : "💾 Base Local"} •{" "}
-                {online ? "🟢 Online" : "🔴 Offline"}
+                {nube.modo === "celular"
+                  ? "💾 Solo en este celular"
+                  : nube.error || nube.modo === "reconectar"
+                    ? "⚠️ Sin guardar en la nube"
+                    : pendientes > 0 || nube.modo === "conectando"
+                      ? "☁️ Guardando…"
+                      : "☁️ Todo guardado"}{" "}
+                • {online ? "🟢 Online" : "🔴 Offline"}
               </p>
             </div>
             <div
@@ -317,9 +333,15 @@ function App() {
           }}
         >
           <PanelResumen refreshKey={refreshKey} />
-          {pestana === "prestamos" && <Prestamos onDataChanged={refrescar} />}
-          {pestana === "ingresos" && <Ingresos onDataChanged={refrescar} />}
-          {pestana === "gastos" && <Gastos onDataChanged={refrescar} />}
+          {pestana === "prestamos" && (
+            <Prestamos refreshKey={refreshKey} onDataChanged={refrescar} />
+          )}
+          {pestana === "ingresos" && (
+            <Ingresos refreshKey={refreshKey} onDataChanged={refrescar} />
+          )}
+          {pestana === "gastos" && (
+            <Gastos refreshKey={refreshKey} onDataChanged={refrescar} />
+          )}
         </main>
         <nav
           style={{

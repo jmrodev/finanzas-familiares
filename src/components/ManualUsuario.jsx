@@ -25,9 +25,9 @@ const ManualUsuario = ({ onClose }) => {
 • Foto de tickets y facturas directo desde la cámara o galería.
 
 5️⃣ RESPALDO EN LA NUBE (FIREBASE Y GOOGLE SHEETS)
-• Opción 1: Nube automática con cuenta de Google (Firestore).
-• Opción 2: Tu planilla personal de Google Sheets con 4 pestañas de colores y Dashboard ejecutivo.
-• Traspaso histórico: Al vincular tu planilla se sube todo lo cargado previamente.
+• Tus datos se guardan en tu cuenta de Google (Firebase). El celular tiene una copia y funciona sin conexión.
+• La planilla de Google Sheets es una copia para consultar: lo que cambies ahí no vuelve a la app.
+• Guardar respaldo: en Ajustes, arma un archivo con todo para guardarlo donde quieras.
 
 6️⃣ BOTÓN REFRESCAR Y MODO OFFLINE
 • Funciona 100% sin internet.
@@ -378,16 +378,16 @@ Finanzas Familiares 2026`;
               margin: "0 0 8px 0",
             }}
           >
-            • <b>Google Sheets:</b> Conecta tu planilla personal estructurada
-            con 4 pestañas de colores (Resumen, Préstamos, Gastos e Ingresos).
+            • <b>Google Sheets:</b> Es una copia para consultar. Lo que cambies
+            ahí no vuelve a la app.
           </p>
           <p
             style={{
               margin: "0 0 8px 0",
             }}
           >
-            • <b>Firebase:</b> Respaldo automático en tiempo real con tu cuenta
-            de Google.
+            • <b>Firebase:</b> Tus datos se guardan en tu cuenta de Google. El
+            celular tiene una copia y funciona sin conexión.
           </p>
           <p
             style={{
