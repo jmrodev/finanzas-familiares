@@ -18,7 +18,9 @@ import {
 import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { hoyTexto } from "../utils/fecha";
+import { ingresosReales } from "../utils/prestamo";
 import { Campo, Hoja, Vacio } from "./comunes";
+import CampoMonto from "./CampoMonto";
 import ListaMovimientos from "./ListaMovimientos";
 
 const CATEGORIAS = [
@@ -60,8 +62,11 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
   });
   const cargarIngresos = async () => {
     try {
-      const datos = await leerRegistros("Ingresos");
-      setIngresos(datos);
+      const [datos, prestamos] = await Promise.all([
+        leerRegistros("Ingresos"),
+        leerRegistros("Prestamos"),
+      ]);
+      setIngresos(ingresosReales(datos, prestamos));
     } catch (ae) {
       console.error(ae);
     } finally {
@@ -197,15 +202,14 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
         >
           <form className="formulario" onSubmit={guardar}>
             <Campo etiqueta="Monto ($)">
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
+              <CampoMonto
                 name="monto"
                 className="campo-monto"
                 placeholder="0"
-                value={form.monto}
-                onChange={handleChange}
+                valor={form.monto}
+                onChange={(monto) =>
+                  setForm((previo) => ({ ...previo, monto }))
+                }
                 required
               />
             </Campo>

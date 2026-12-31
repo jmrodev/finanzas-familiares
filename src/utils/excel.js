@@ -1,6 +1,7 @@
 import {
   cuotasGuardadas,
   esPrestamoDado,
+  ingresosReales,
   personaDe,
   saldoDe,
 } from "./prestamo.js";
@@ -90,7 +91,10 @@ const resumen = (prestamos, gastos, ingresos) => {
   };
 };
 
-export const hojasDeExcel = ({ prestamos, gastos, ingresos }) => [
+export const hojasDeExcel = ({ prestamos, gastos, ingresos }) =>
+  armarHojas(prestamos, gastos, ingresosReales(ingresos, prestamos));
+
+const armarHojas = (prestamos, gastos, ingresos) => [
   resumen(prestamos, gastos, ingresos),
   hoja(
     "Préstamos",

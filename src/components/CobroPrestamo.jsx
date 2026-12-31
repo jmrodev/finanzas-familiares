@@ -10,6 +10,7 @@ import {
 } from "../utils/moneda";
 import { esPrestamoDado, personaDe, saldoDe } from "../utils/prestamo";
 import { Campo, Hoja, Opciones } from "./comunes";
+import CampoMonto from "./CampoMonto";
 
 // Pregunta cómo se pagó. Con `cuota` es esa cuota de un préstamo en dólares o
 // ajustado; sin cuota, todo lo que falta.
@@ -76,14 +77,11 @@ const CobroPrestamo = ({ prestamo, cuota, uvaHoy, onConfirmar, onClose }) => {
             <Campo
               etiqueta={cobro ? "¿Cuánto te pagó? ($)" : "¿Cuánto pagaste? ($)"}
             >
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
+              <CampoMonto
                 name="montoPagado"
                 className="campo-monto"
-                value={monto}
-                onChange={(e) => setMontoEscrito(e.target.value)}
+                valor={monto}
+                onChange={setMontoEscrito}
               />
             </Campo>
             {parseFloat(monto) !== original && (
@@ -120,13 +118,10 @@ const CobroPrestamo = ({ prestamo, cuota, uvaHoy, onConfirmar, onClose }) => {
                   : "Escribí a cuánto lo toman."
               }
             >
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
+              <CampoMonto
                 name="cotizacion"
-                value={cotizacion}
-                onChange={(e) => setCotizacion(e.target.value)}
+                valor={cotizacion}
+                onChange={setCotizacion}
               />
             </Campo>
           ))}

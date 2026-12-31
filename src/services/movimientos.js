@@ -1,4 +1,5 @@
 import {
+  actualizarGasto,
   actualizarPrestamo,
   agregarRegistro,
   eliminarGasto,
@@ -7,10 +8,13 @@ import {
   pagarCuota,
 } from "./datos.js";
 import { quienSoy } from "./nube.js";
+import { monedaDe } from "../utils/moneda.js";
 import { hoyTexto } from "../utils/fecha.js";
 import {
   cuotasGuardadas,
+  esConTarjeta,
   esPrestamoDado,
+  montoDe,
   personaDe,
   saldoDe,
 } from "../utils/prestamo.js";
@@ -91,3 +95,61 @@ export const saldarPrestamo = (prestamo, medioPago, pago = {}) =>
       ]);
     }
   });
+
+// Anota la salida o la entrada de dinero de un préstamo nuevo. `montoPesos` es
+// 0 si se entregaron dólares. Con la tarjeta de otra persona no entra dinero.
+export const anotarEntrega = async (prestamo, montoPesos) => {
+  const { ID, Fecha } = prestamo;
+  const persona = personaDe(prestamo);
+  const conTarjeta = esConTarjeta(prestamo);
+  if (!(montoPesos > 0)) {
+    return;
+  }
+  if (esPrestamoDado(prestamo)) {
+    const cantidad = cuotasGuardadas(prestamo).length || 1;
+    await agregarRegistro("Gastos", [
+      Fecha,
+      conTarjeta ? "Préstamos / Tarjeta" : "Préstamos",
+      conTarjeta
+        ? `Compra en tarjeta (${cantidad} cuotas) para ${persona} (${ID})`
+        : `Préstamo otorgado a ${persona} (${ID})`,
+      montoPesos,
+      quienSoy("Juan"),
+      conTarjeta ? "Tarjeta de Crédito" : "Efectivo",
+      "-",
+    ]);
+  } else if (!conTarjeta) {
+    await agregarRegistro("Ingresos", [
+      Fecha,
+      "Préstamo Recibido",
+      `Préstamo recibido de ${persona} (${ID})`,
+      montoPesos,
+      quienSoy("Juan"),
+      "Efectivo",
+    ]);
+  }
+};
+
+// Al editar un préstamo se cambió entre efectivo y tarjeta: lo anotado tiene que
+// acompañar. Un ingreso que sobra se deja de contar solo, en ingresosReales.
+export const corregirOrigen = async (id) => {
+  const prestamo = (await leerRegistros("Prestamos")).find((p) => p.ID === id);
+  const esEntrega = (r) =>
+    /^Préstamo(s| Recibido)/.test(r.Categoría) &&
+    String(r.Detalle).includes(`(${id})`);
+  if (esPrestamoDado(prestamo)) {
+    const gasto = (await leerRegistros("Gastos")).find(esEntrega);
+    if (gasto) {
+      const conTarjeta = esConTarjeta(prestamo);
+      await actualizarGasto(gasto.ID, {
+        Categoría: conTarjeta ? "Préstamos / Tarjeta" : "Préstamos",
+        "Medio de Pago": conTarjeta ? "Tarjeta de Crédito" : "Efectivo",
+      });
+    }
+  } else if (
+    monedaDe(prestamo) !== "USD" &&
+    !(await leerRegistros("Ingresos")).some(esEntrega)
+  ) {
+    await anotarEntrega(prestamo, montoDe(prestamo));
+  }
+};

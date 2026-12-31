@@ -31,6 +31,7 @@ const SECCIONES = [
       "Al cargarlo elegís si se devuelve en pesos, en pesos con inflación o en dólares. En pesos se devuelve lo mismo que se prestó.",
       "Con inflación, cada cuota sube igual que la UVA. No es un interés, y al cobrar podés cambiar el monto o cobrar sin ajuste.",
       "Los dólares se muestran aparte. Lo que se paga en dólares no cambia el dinero disponible, que está en pesos.",
+      "Si te prestan la tarjeta para una compra, queda como deuda y no suma al dinero disponible. Baja cuando pagás cada cuota.",
       "Con Avisar se abre WhatsApp con el mensaje de la cuota ya escrito.",
     ],
   ],

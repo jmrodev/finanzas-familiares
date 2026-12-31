@@ -18,7 +18,7 @@ Ojo: con las claves reales, iniciar sesión en una prueba usa los datos reales d
 
 Cada cambio que entra a `main` genera la app y la publica en [Releases](https://github.com/jmrodev/finanzas-familiares/releases/latest), con un número de versión más alto y siempre la misma firma: se instala encima de la anterior, sin desinstalar. En los pull requests solo se comprueba que compile y pasen las pruebas.
 
-Necesita dos secretos en *Settings > Secrets and variables > Actions*. Con `gh`, desde la carpeta donde estén los archivos:
+Necesita dos secretos en _Settings > Secrets and variables > Actions_. Con `gh`, desde la carpeta donde estén los archivos:
 
 ```
 gh secret set CLAVES_ENV --repo jmrodev/finanzas-familiares < claves.env.txt
@@ -110,6 +110,7 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 
 ## Corregido respecto del APK original
 
+- Una compra con la tarjeta de otra persona ya no suma al dinero disponible. Los ingresos que se anotaron así no se borran: `ingresosReales` los deja afuera de los totales, la lista y el Excel.
 - Editar un préstamo ya no borra las cuotas pagadas. Si cambian el monto o el plan, las pagadas se conservan y el resto se reparte entre las pendientes.
 - Los vencimientos del 29, 30 y 31 caen el último día de los meses más cortos.
 - Los pagos de cuotas ahora llegan a Firebase. Antes quedaban solo en el celular.
