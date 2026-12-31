@@ -17,6 +17,7 @@ import {
   refrescarPlanilla,
   alCambiarDatos,
   leerRegistros,
+  leerConfig,
 } from "./services/datos";
 import { alCambiarNube, getEstadoNube } from "./services/nube";
 import { programarAvisos } from "./services/avisos";
@@ -48,7 +49,8 @@ function App() {
   const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
-  const [cargandoGasto, setCargandoGasto] = useState(false);
+  // null, {} para un gasto nuevo, o un gasto fijo por anotar.
+  const [cargandoGasto, setCargandoGasto] = useState(null);
   const [aviso, setAviso] = useState(null);
   const temporizadorAviso = useRef(null);
   // Mensaje breve abajo. Con `deshacer` muestra el botón para volver atrás; sin
@@ -149,7 +151,14 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    leerRegistros("Prestamos").then(programarAvisos, () => {});
+    Promise.all([
+      leerRegistros("Prestamos"),
+      leerRegistros("Gastos"),
+      leerConfig(),
+    ]).then(
+      (datos) => programarAvisos(...datos),
+      () => {},
+    );
   }, [refreshKey]);
   if (bloqueada) {
     return (
@@ -229,6 +238,8 @@ function App() {
             onVerPrestamo={(prestamoId) => irA("prestamos", { prestamoId })}
             onVerPrestamos={(filtro) => irA("prestamos", { filtro })}
             onAvisosCambiados={refrescar}
+            onAnotarFijo={setCargandoGasto}
+            onDataChanged={refrescar}
             onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
           />
         )}
@@ -261,16 +272,22 @@ function App() {
           {aviso.deshacer && <button onClick={deshacer}>Deshacer</button>}
         </div>
       ) : (
-        <button className="boton-gasto" onClick={() => setCargandoGasto(true)}>
+        <button className="boton-gasto" onClick={() => setCargandoGasto({})}>
           <Plus size={22} /> Gasto
         </button>
       )}
       {cargandoGasto && (
         <FormularioGasto
-          onClose={() => setCargandoGasto(false)}
-          onGuardado={() => {
-            setCargandoGasto(false);
-            avisar("Gasto guardado");
+          pendiente={cargandoGasto.fijo && cargandoGasto}
+          onClose={() => setCargandoGasto(null)}
+          onGuardado={(tope) => {
+            setCargandoGasto(null);
+            avisar(["Gasto guardado", tope].filter(Boolean).join(". "));
+            refrescar();
+          }}
+          onOmitido={(deshacer) => {
+            setCargandoGasto(null);
+            avisar("Listo, este mes no se anota", deshacer);
             refrescar();
           }}
         />

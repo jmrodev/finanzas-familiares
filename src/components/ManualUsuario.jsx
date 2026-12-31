@@ -17,7 +17,7 @@ const SECCIONES = [
       "Los montos de Inicio arrancan ocultos. Tocá Mostrar para verlos.",
       "En Próximos vencimientos están las cuotas atrasadas y las de los próximos 30 días. Tocá una para ir al préstamo.",
       "Más abajo ves en qué se fue el dinero cada mes, comparado con el anterior.",
-      "Si aceptás los avisos, el celular te recuerda cada cuota el día anterior y el mismo día.",
+      "Si aceptás los avisos, el celular te recuerda cada cuota y gasto fijo el día anterior y el mismo día.",
     ],
   ],
   [
@@ -28,6 +28,9 @@ const SECCIONES = [
       "Con Cobrar o Pagar registrás una cuota: baja el saldo y se anota solo el ingreso o el gasto.",
       "Al marcar un préstamo como saldado podés anotar el dinero que faltaba o cerrarlo sin anotar nada.",
       "Con Ver cuotas ves todas las fechas. En Más podés editar, marcar como saldado, pasar a otro celular o eliminar.",
+      "Al cargarlo elegís si se devuelve en pesos, en pesos con inflación o en dólares. En pesos se devuelve lo mismo que se prestó.",
+      "Con inflación, cada cuota sube igual que la UVA. No es un interés, y al cobrar podés cambiar el monto o cobrar sin ajuste.",
+      "Los dólares se muestran aparte. Lo que se paga en dólares no cambia el dinero disponible, que está en pesos.",
       "Con Avisar se abre WhatsApp con el mensaje de la cuota ya escrito.",
     ],
   ],
@@ -35,6 +38,8 @@ const SECCIONES = [
     "Ingresos y gastos",
     [
       "Con el botón Gasto, abajo a la derecha, cargás uno desde cualquier pantalla: monto, categoría y listo.",
+      "En Gastos fijos cargás lo que pagás todos los meses. Cuando se acerca la fecha aparece en Inicio para que lo anotes, y ahí corregís el monto si cambió.",
+      "Con Poner topes, en Inicio, elegís cuánto querés gastar por categoría. Te aviso al llegar al 80% y al pasarte.",
       "Se agrupan por mes y se pueden buscar o filtrar por categoría. Tocá uno para ver el detalle, editarlo o eliminarlo.",
       "Si te equivocás al cobrar, pagar o eliminar, tocá Deshacer en el mensaje que aparece abajo.",
       "A los gastos les podés sumar fotos del ticket desde la cámara o la galería.",

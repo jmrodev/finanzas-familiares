@@ -3,13 +3,16 @@ import { CreditCard, Eye, EyeOff, HandCoins, Plus } from "lucide-react";
 import { leerRegistros } from "../services/datos";
 import { confirmarConHuella } from "../services/biometria";
 import { formatearMonto, partesDeFecha } from "../utils/formato";
+import { fijosPorAnotar, nombreDeFijo } from "../utils/fijos";
 import { calcularTotales } from "../utils/totales";
+import { formatearDe, formatearEn } from "../utils/moneda";
 import {
   cuotasPorVencer,
   textoVencimiento,
   urgencia,
 } from "../utils/vencimientos";
 import { Vacio } from "./comunes";
+import useUva from "./useUva";
 import PreguntaAvisos from "./PreguntaAvisos";
 import ResumenMes from "./ResumenMes";
 
@@ -24,22 +27,27 @@ const PanelResumen = ({
   onVerPrestamos,
   onAvisosCambiados,
   onNuevoPrestamo,
+  onAnotarFijo,
+  onDataChanged,
 }) => {
   const [datos, setDatos] = useState(null);
   const [verTodos, setVerTodos] = useState(false);
   useEffect(() => {
     let vigente = true;
     Promise.all(
-      ["Prestamos", "Gastos", "Ingresos"].map((hoja) =>
+      ["Prestamos", "Gastos", "Ingresos", "Config"].map((hoja) =>
         leerRegistros(hoja).catch(() => []),
       ),
-    ).then(([prestamos, gastos, ingresos]) => {
+    ).then(([prestamos, gastos, ingresos, config]) => {
       if (vigente) {
         setDatos({
-          totales: calcularTotales(prestamos, gastos, ingresos),
+          prestamos,
+          ingresos,
           porVencer: cuotasPorVencer(prestamos),
           hayPrestamos: prestamos.length > 0,
           gastos,
+          config,
+          fijos: fijosPorAnotar(config, gastos),
         });
       }
     });
@@ -47,6 +55,7 @@ const PanelResumen = ({
       vigente = false;
     };
   }, [refreshKey]);
+  const uvaHoy = useUva(datos?.prestamos);
   const alternarPrivacidad = async () => {
     if (!oculto || (await confirmarConHuella("mostrar montos y balances"))) {
       onAlternarPrivacidad();
@@ -55,9 +64,24 @@ const PanelResumen = ({
   if (!datos) {
     return null;
   }
-  const { totales, porVencer, hayPrestamos, gastos } = datos;
+  const {
+    prestamos,
+    porVencer,
+    hayPrestamos,
+    gastos,
+    ingresos,
+    config,
+    fijos,
+  } = datos;
+  const totales = calcularTotales(prestamos, gastos, ingresos, uvaHoy);
   const disponible = totales.entradas - totales.salidas;
   const mostrar = (monto) => (oculto ? "••••••" : formatearMonto(monto));
+  const saldo = (pesos, dolares) =>
+    oculto || !(dolares > 0)
+      ? mostrar(pesos)
+      : [pesos > 0 && formatearMonto(pesos), formatearEn("USD", dolares)]
+          .filter(Boolean)
+          .join(" + ");
   const cercanas = porVencer.filter((c) => c.dias <= DIAS_A_LA_VISTA);
   const visibles = verTodos ? cercanas : cercanas.slice(0, FILAS_A_LA_VISTA);
   const siguiente = porVencer[0];
@@ -129,7 +153,9 @@ const PanelResumen = ({
                         </small>
                       </span>
                       <span className={`monto ${c.esDado ? "entra" : "sale"}`}>
-                        {mostrar(c.monto)}
+                        {oculto
+                          ? "••••••"
+                          : formatearDe(c.prestamo, c.monto, uvaHoy)}
                       </span>
                     </button>
                   </li>
@@ -146,19 +172,56 @@ const PanelResumen = ({
             )}
           </>
         )}
-        {porVencer.length > 0 && (
+        {porVencer.length + fijos.length > 0 && (
           <PreguntaAvisos onCambio={onAvisosCambiados} />
         )}
       </section>
 
+      {fijos.length > 0 && (
+        <section>
+          <h2 className="titulo-seccion">Gastos fijos por anotar</h2>
+          <ul className="lista">
+            {fijos.map((pendiente) => {
+              const { fijo, mes, fecha } = pendiente;
+              const partes = partesDeFecha(fecha);
+              return (
+                <li key={`${fijo.ID}-${mes}`}>
+                  <button
+                    className="fila"
+                    onClick={() => onAnotarFijo(pendiente)}
+                  >
+                    <span
+                      className={`dia ${urgencia(fecha)}`}
+                      aria-hidden="true"
+                    >
+                      <b>{partes?.dia}</b>
+                      {partes?.mes}
+                    </span>
+                    <span className="fila-texto">
+                      <strong>{nombreDeFijo(fijo)}</strong>
+                      <small>{textoVencimiento(fecha)}</small>
+                    </span>
+                    <span className="monto">{mostrar(fijo.Monto)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       <section className="saldos">
         <button onClick={() => onVerPrestamos("dado")}>
           <span>Me deben</span>
-          <strong className="entra">{mostrar(totales.meDeben)}</strong>
+          <strong className="entra">
+            {saldo(totales.meDeben, totales.meDebenUSD)}
+          </strong>
         </button>
         <button onClick={() => onVerPrestamos("recibido")}>
           <span>Yo debo</span>
-          <strong className="sale">{mostrar(totales.yoDebo)}</strong>
+          <strong className="sale">
+            {saldo(totales.yoDebo, totales.yoDeboUSD)}
+          </strong>
         </button>
       </section>
 
@@ -171,7 +234,12 @@ const PanelResumen = ({
         <span className="monto">{mostrar(totales.tarjeta)}</span>
       </section>
 
-      <ResumenMes gastos={gastos} oculto={oculto} />
+      <ResumenMes
+        gastos={gastos}
+        config={config}
+        oculto={oculto}
+        onDataChanged={onDataChanged}
+      />
     </div>
   );
 };

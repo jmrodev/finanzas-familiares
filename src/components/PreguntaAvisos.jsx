@@ -57,7 +57,7 @@ export const AjusteAvisos = ({ onCambio }) => {
       <h3>Avisos de vencimientos</h3>
       <p className="nota">
         {activos
-          ? "Te aviso a las 10 el día anterior y el mismo día de cada cuota."
+          ? "Te aviso a las 10 el día anterior y el mismo día de cada cuota y gasto fijo."
           : "No estás recibiendo avisos."}
       </p>
       <button type="button" className="btn" onClick={alternar}>

@@ -70,7 +70,10 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/datos.js`              | Datos en el celular, respaldo y restauración                                                                                    |
 | `src/utils/fusion.js`                | Reglas para unir los datos del celular con los de Firebase                                                                      |
 | `src/services/movimientos.js`        | Cobrar, pagar y saldar, con la forma de deshacerlo                                                                              |
-| `src/services/avisos.js`             | Notificaciones de vencimientos                                                                                                  |
+| `src/services/avisos.js`             | Notificaciones de cuotas y gastos fijos                                                                                         |
+| `src/services/planes.js`             | Gastos fijos y topes por categoría, que se guardan en la lista `Config`                                                         |
+| `src/services/cotizaciones.js`       | Dólar blue (dolarapi.com) y UVA (argentinadatos.com). Solo se piden si hay un préstamo que los usa                              |
+| `src/utils/moneda.js`                | Préstamos en pesos, en dólares (`Moneda: "USD"`) o ajustados por inflación (`Ajuste: "UVA"`)                                    |
 | `src/services/nube.js`               | Sincronización con Firestore                                                                                                    |
 | `src/services/planilla.js`           | Copia en la planilla                                                                                                            |
 | `src/services/almacen.js`            | Fotos y respaldos internos, en IndexedDB                                                                                        |
@@ -97,5 +100,5 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 
 ## Pruebas
 
-- `npm test`: cuotas, unión de datos, respaldo y script de la planilla.
+- `npm test`: cuotas, unión de datos, respaldo, script de la planilla, monedas, gastos fijos y topes.
 - `npm run test:nube`: sincronización y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.
