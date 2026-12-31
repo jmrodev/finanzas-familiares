@@ -77,6 +77,8 @@ Para activarla en Firebase, una sola vez:
 4. En la app, Ajustes > Leer tickets con IA > Probar conexión.
 5. Opcional, cuando ya funcione: en AI Logic > Settings, activar "Authenticated-users mode", para que solo entren cuentas con sesión iniciada.
 
+Si la prueba falla, el mensaje dice la causa y "Copiar detalle" copia el error original. Después de un rechazo, el SDK de Firebase no vuelve a preguntar por horas ("Too many attempts"): al corregir algo en la consola, cerrar la app del todo antes de probar otra vez.
+
 **No exigir App Check para Firestore ni Authentication:** la sincronización no manda ese comprobante y dejaría de andar.
 
 ## Cómo se unen los datos
@@ -131,6 +133,7 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
 | `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
 | `src/services/ia.js`                 | Lectura de tickets con Gemini y prueba de la conexión                                                                           |
+| `src/services/borrador.js`           | Retomar un gasto si Android cierra la app con la cámara abierta                                                                 |
 | `src/utils/ticket.js`                | Qué se le pide a la IA y qué se acepta de su respuesta                                                                          |
 | `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
 | `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |

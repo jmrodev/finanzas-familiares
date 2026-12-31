@@ -7,6 +7,11 @@ import {
   actualizarGasto,
   leerConfig,
 } from "../services/datos";
+import {
+  alRecuperarFoto,
+  borrarBorrador,
+  guardarBorrador,
+} from "../services/borrador";
 import { quienSoy } from "../services/nube";
 import { guardarFijo, omitirFijo } from "../services/planes";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
@@ -53,39 +58,48 @@ const quienDe = (gasto) => gasto["Pagado por"] || gasto.PagadoPor || "Juan";
 // Un gasto nuevo pide monto y categoría; lo demás viene completo y se puede
 // cambiar. Al editar se muestra todo. `pendiente` es un gasto fijo por anotar:
 // { fijo, mes }.
+// `borrador` es un gasto a medio cargar, si Android cerró la app con la cámara
+// abierta.
 // `onGuardado` recibe un texto si se llegó al tope de la categoría.
 const FormularioGasto = ({
   gasto,
   pendiente,
+  borrador,
   onClose,
   onGuardado,
   onOmitido,
 }) => {
   const fijo = pendiente?.fijo;
   const previo = gasto || fijo;
-  const [repetir, setRepetir] = useState(false);
+  const [repetir, setRepetir] = useState(borrador?.repetir ?? false);
   const [guardando, setGuardando] = useState(false);
-  const [mostrarTodo, setMostrarTodo] = useState(!!gasto);
+  const [mostrarTodo, setMostrarTodo] = useState(
+    borrador?.mostrarTodo ?? !!gasto,
+  );
+  // La foto que se recuperó del cierre: null o { imagen, leer }.
+  const [recuperada, setRecuperada] = useState(null);
   const cuotasActuales = gasto ? cuotasDe(gasto) : [];
-  const [form, setForm] = useState({
-    fecha: gasto?.Fecha || hoyTexto(),
-    categoria: previo ? previo.Categoría || previo.Categoria || "Gasto" : "",
-    detalle: previo?.Detalle && previo.Detalle !== "-" ? previo.Detalle : "",
-    monto: previo?.Monto || "",
-    pagadoPor: previo ? quienDe(previo) : quienSoy("Juan"),
-    medioPago: previo ? medioDe(previo) : "Transferencia",
-    fotosTicket: gasto ? fotosDe(gasto) : [],
-    cuotas: String(cuotasActuales.length || 1),
-    // Vacío: el mes siguiente al de la compra.
-    primerMes: pendiente?.mes || primerPendiente(cuotasActuales)?.mes || "",
-  });
+  const [form, setForm] = useState(
+    borrador?.form || {
+      fecha: gasto?.Fecha || hoyTexto(),
+      categoria: previo ? previo.Categoría || previo.Categoria || "Gasto" : "",
+      detalle: previo?.Detalle && previo.Detalle !== "-" ? previo.Detalle : "",
+      monto: previo?.Monto || "",
+      pagadoPor: previo ? quienDe(previo) : quienSoy("Juan"),
+      medioPago: previo ? medioDe(previo) : "Transferencia",
+      fotosTicket: gasto ? fotosDe(gasto) : [],
+      cuotas: String(cuotasActuales.length || 1),
+      // Vacío: el mes siguiente al de la compra.
+      primerMes: pendiente?.mes || primerPendiente(cuotasActuales)?.mes || "",
+    },
+  );
   const esDescuento = form.medioPago === DESCUENTO;
   const primerMes = form.primerMes || mesSiguiente(form.fecha);
   const descontadas = cuotasActuales.filter(estaDescontada);
   const enCuotas = esDescuento && parseInt(form.cuotas, 10) > 1;
   const cambiar = (cambios) => setForm((previo) => ({ ...previo, ...cambios }));
   // Lo que la persona escribió o eligió: la foto del ticket no lo pisa.
-  const aMano = useRef(new Set());
+  const aMano = useRef(new Set(borrador?.aMano));
   const cambiarAMano = (cambios) => {
     Object.keys(cambios).forEach((campo) => aMano.current.add(campo));
     cambiar(cambios);
@@ -103,7 +117,7 @@ const FormularioGasto = ({
   };
   // Propone el medio de pago y la persona del último gasto cargado a mano.
   useEffect(() => {
-    if (previo) {
+    if (previo || borrador) {
       return;
     }
     leerRegistros("Gastos")
@@ -119,9 +133,36 @@ const FormularioGasto = ({
         }
       })
       .catch(() => {});
-  }, [previo]);
-  const agregarFoto = async (source) => {
+  }, [previo, borrador]);
+  const adjuntar = (base64) => {
+    const imagen = `data:image/jpeg;base64,${base64}`;
+    setForm((previo) => ({
+      ...previo,
+      fotosTicket: [...previo.fotosTicket, imagen],
+    }));
+    setMostrarTodo(true);
+    return imagen;
+  };
+  useEffect(
+    () =>
+      borrador &&
+      alRecuperarFoto((base64) =>
+        setRecuperada({ imagen: adjuntar(base64), leer: borrador.leer }),
+      ),
+    [borrador],
+  );
+  // `leer`: la foto es para que la lea la IA.
+  const agregarFoto = async (source, leer = false) => {
     try {
+      await guardarBorrador({
+        gasto,
+        pendiente,
+        form,
+        repetir,
+        mostrarTodo,
+        aMano: [...aMano.current],
+        leer,
+      }).catch((error) => console.warn("Gasto a medio cargar:", error));
       const foto = await Camera.getPhoto({
         // Alcanza para leer un ticket y pesa poco.
         quality: 70,
@@ -131,16 +172,12 @@ const FormularioGasto = ({
         source,
       });
       if (foto?.base64String) {
-        const imagen = `data:image/jpeg;base64,${foto.base64String}`;
-        setForm((previo) => ({
-          ...previo,
-          fotosTicket: [...previo.fotosTicket, imagen],
-        }));
-        setMostrarTodo(true);
-        return imagen;
+        return adjuntar(foto.base64String);
       }
     } catch (error) {
       console.warn("Foto cancelada o error:", error);
+    } finally {
+      borrarBorrador().catch(() => {});
     }
   };
   const quitarFoto = (indiceFoto) =>
@@ -267,8 +304,18 @@ const FormularioGasto = ({
       onClose={onClose}
     >
       <form className="formulario" onSubmit={guardar} noValidate>
+        {borrador && !recuperada && (
+          <p className="lector-mensaje" role="status">
+            El celular cerró la app mientras usabas la cámara. Recuperé lo que
+            habías cargado; si falta la foto, sacala de nuevo.
+          </p>
+        )}
         {!previo && (
-          <LectorTicket sacarFoto={agregarFoto} onLectura={completar} />
+          <LectorTicket
+            sacarFoto={(source) => agregarFoto(source, true)}
+            fotoRecuperada={recuperada?.leer ? recuperada.imagen : null}
+            onLectura={completar}
+          />
         )}
         <Campo etiqueta="Monto ($)">
           <CampoMonto

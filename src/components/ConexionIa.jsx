@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleCheck, Sparkles } from "lucide-react";
+import { CircleCheck, Copy, Sparkles } from "lucide-react";
 import { activarIa, iaActiva, probarIa } from "../services/ia";
 import { textoDeError } from "../utils/ticket";
 
@@ -10,6 +10,15 @@ const ConexionIa = () => {
   const [activa, setActiva] = useState(iaActiva());
   // null, "probando" o { bien, texto }.
   const [prueba, setPrueba] = useState(null);
+  const [copiado, setCopiado] = useState(false);
+  const copiarDetalle = async () => {
+    try {
+      await navigator.clipboard.writeText(prueba.detalle);
+      setCopiado(true);
+    } catch {
+      alert("No se pudo copiar. Podés mantener apretado el texto.");
+    }
+  };
   const alternar = () => {
     activarIa(!activa);
     setActiva(!activa);
@@ -17,6 +26,7 @@ const ConexionIa = () => {
   };
   const probar = async () => {
     setPrueba("probando");
+    setCopiado(false);
     try {
       await probarIa();
       setPrueba({ bien: true, texto: "Funciona. Ya podés leer tickets." });
@@ -62,10 +72,12 @@ const ConexionIa = () => {
             {prueba.texto}
           </p>
           {prueba.detalle && (
-            <details className="nota">
-              <summary>Ver detalle técnico</summary>
+            <div className="prueba-detalle">
               <p>{prueba.detalle}</p>
-            </details>
+              <button type="button" className="btn" onClick={copiarDetalle}>
+                <Copy size={16} /> {copiado ? "Copiado" : "Copiar detalle"}
+              </button>
+            </div>
           )}
         </div>
       )}

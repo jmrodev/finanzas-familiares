@@ -76,6 +76,30 @@ export const textoLectura = (lectura) => {
 export const convieneOtroModelo = (error) =>
   [404, 429, 500, 503].includes(error?.customErrorData?.status);
 
+// El celular no consiguió el comprobante de App Check. Las causas son distintas y
+// se arreglan en lugares distintos.
+const textoDeAppCheck = (mensaje) => {
+  if (/too many attempts/i.test(mensaje)) {
+    // Después de un rechazo, Firebase no vuelve a preguntar por horas, pero se
+    // olvida al cerrar la app.
+    return "Quedó frenada por un intento anterior. Cerrá la app del todo, abrila y probá de nuevo.";
+  }
+  if (
+    /integrity.*\(-(3|8|12|17|18|100)\)|unable to resolve host|timeout/is.test(
+      mensaje,
+    )
+  ) {
+    return "Google no pudo comprobar el celular en este momento. Probá de nuevo en un rato.";
+  }
+  if (/integrity.*\(-\d+\)/is.test(mensaje)) {
+    return "Google no pudo comprobar este celular. Actualizá Google Play y los Servicios de Google Play.";
+  }
+  if (/code: 403/.test(mensaje)) {
+    return "Firebase rechazó la comprobación de la app. Revisá la huella y la configuración avanzada en App Check.";
+  }
+  return "No se pudo comprobar la app con App Check. Copiá el detalle técnico para revisarlo.";
+};
+
 // Qué pasó, en palabras de quien usa la app.
 export const textoDeError = (error) => {
   const estado = error?.customErrorData?.status;
@@ -89,14 +113,15 @@ export const textoDeError = (error) => {
   if (error?.code === "demora" || error?.name === "AbortError") {
     return "La IA tardó demasiado. Probá de nuevo.";
   }
-  if (error?.code === "app-check" || /app.?check/i.test(mensaje)) {
-    return "Firebase no reconoció esta app. Falta registrarla en App Check.";
+  // Firebase rechazó el comprobante, aunque el celular lo haya conseguido.
+  if (estado === 401) {
+    return "Firebase no aceptó el comprobante de la app. Cerrá la app del todo y probá de nuevo.";
+  }
+  if (error?.code === "app-check" || mensaje.includes("App Check: ")) {
+    return textoDeAppCheck(mensaje);
   }
   if (error?.code === "api-not-enabled" || estado === 403) {
     return "Falta activar la IA en Firebase, o la clave de la app no la permite.";
-  }
-  if (estado === 401) {
-    return "Firebase no aceptó el pedido. Revisá App Check y volvé a conectar tu cuenta de Google.";
   }
   if (estado === 429) {
     return "Se llegó al límite de uso gratis por ahora. Probá más tarde.";

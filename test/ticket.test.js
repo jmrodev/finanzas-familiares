@@ -90,12 +90,30 @@ test("los errores se explican y solo algunos prueban con otro modelo", () => {
   assert.equal(convieneOtroModelo(new Error("x")), false);
   assert.match(textoDeError(conEstado(429)), /límite/);
   assert.match(textoDeError({ code: "sin-internet" }), /Sin internet/);
+});
+
+test("cada falla de App Check dice qué hacer", () => {
   // El SDK envuelve el error de App Check y le cambia el código.
-  assert.match(
+  const texto = (causa) =>
     textoDeError({
       code: "error",
-      message: "Error fetching from x: App Check: 403",
+      message: `Error fetching from x: App Check: ${causa}`,
+    });
+  assert.match(
+    texto("Error returned from API. code: 403 body: App attestation failed."),
+    /huella/,
+  );
+  assert.match(texto("Too many attempts."), /Cerrá la app/);
+  assert.match(texto("Integrity API error (-3): Network error"), /en un rato/);
+  assert.match(texto("Integrity API error (-14): Play Store"), /Actualizá/);
+  assert.match(texto("otra cosa"), /detalle técnico/);
+  // El comprobante salió bien y lo rechazó la IA: no es la misma falla.
+  assert.match(
+    textoDeError({
+      code: "fetch-error",
+      message: "[401 ] Firebase App Check token is invalid.",
+      customErrorData: { status: 401 },
     }),
-    /App Check/,
+    /no aceptó el comprobante/,
   );
 });
