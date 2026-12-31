@@ -10,13 +10,15 @@ import {
   convieneOtroModelo,
   interpretarLectura,
 } from "../utils/ticket";
+import { conRelevo } from "../utils/relevo";
 import { auth } from "./firebase";
 import { pedirComprobante } from "./appCheck";
 
-// Se prueban en orden: el segundo cubre al primero si no tiene cupo o lo dan de
+// Primero el más rápido. El otro lo cubre si demora, no tiene cupo o lo dan de
 // baja. Los dos se pueden usar sin plan pago (visto el 31/12/2026):
 // https://firebase.google.com/docs/ai-logic/models
-const MODELOS = ["gemini-helium", "gemini-3.5-flash-lite"];
+const MODELOS = ["gemini-3.5-flash-lite", "gemini-helium"];
+const ESPERA_RELEVO = 8_000;
 const ESPERA = 40_000;
 const LADO_MAXIMO = 1600;
 // La app de Android del proyecto de Firebase, que es la registrada en App Check.
@@ -34,6 +36,8 @@ export const activarIa = (activa) =>
 const fallo = (code, message) => Object.assign(new Error(message), { code });
 
 let preparada = null;
+// Falso mientras Google todavía está comprobando el celular.
+let comprobado = false;
 
 // La IA usa una conexión aparte de la de los datos: si App Check falla, la
 // sincronización sigue igual.
@@ -48,15 +52,14 @@ const preparar = async () => {
     provider: new appCheck.CustomProvider({
       getToken: async () => {
         try {
-          return {
-            token: await pedirComprobante({
-              apiKey: config.apiKey,
-              appId: config.appId,
-              projectId: config.projectId,
-              senderId: config.messagingSenderId,
-            }),
-            expireTimeMillis: Date.now() + 5 * 60_000,
-          };
+          const token = await pedirComprobante({
+            apiKey: config.apiKey,
+            appId: config.appId,
+            projectId: config.projectId,
+            senderId: config.messagingSenderId,
+          });
+          comprobado = true;
+          return { token, expireTimeMillis: Date.now() + 5 * 60_000 };
         } catch (error) {
           throw fallo("app-check", `App Check: ${error.message}`);
         }
@@ -84,29 +87,28 @@ const pedir = async (partes, configuracion, signal) => {
   if (sesion.currentUser?.uid !== auth.currentUser.uid) {
     await updateCurrentUser(sesion, auth.currentUser);
   }
-  for (const [indice, model] of MODELOS.entries()) {
-    try {
+  return conRelevo(
+    MODELOS,
+    async (model, corte) => {
       const { response } = await ai
         .getGenerativeModel(servicio, {
           model,
           generationConfig: {
             ...configuracion(ai),
-            thinkingConfig: { thinkingLevel: ai.ThinkingLevel.LOW },
+            // Copiar un ticket no necesita que piense: así responde antes.
+            thinkingConfig: { thinkingLevel: ai.ThinkingLevel.MINIMAL },
           },
         })
-        .generateContent(partes, { signal });
+        .generateContent(partes, { signal: corte });
       return response.text();
-    } catch (error) {
-      if (indice === MODELOS.length - 1 || !convieneOtroModelo(error)) {
-        throw error;
-      }
-      console.warn(`${model} no respondió, pruebo con otro:`, error);
-    }
-  }
+    },
+    { espera: ESPERA_RELEVO, sigue: convieneOtroModelo, signal },
+  );
 };
 
 // El límite cubre todo, también lo que tarde el celular en identificarse.
 const conLimite = (tarea, cancelar) => {
+  comprobado = false;
   const control = new AbortController();
   const cortar = () => control.abort();
   cancelar?.addEventListener("abort", cortar);
@@ -115,7 +117,11 @@ const conLimite = (tarea, cancelar) => {
     tarea(control.signal),
     new Promise((_listo, rechazar) => {
       reloj = setTimeout(() => {
-        rechazar(fallo("demora", "La IA tardó demasiado"));
+        rechazar(
+          comprobado
+            ? fallo("demora", "La IA tardó demasiado")
+            : fallo("demora-celular", "No terminó de comprobar el celular"),
+        );
         cortar();
       }, ESPERA);
     }),
