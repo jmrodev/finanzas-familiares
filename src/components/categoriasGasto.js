@@ -9,7 +9,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 
-// Valor guardado (el mismo de siempre, también en la planilla) y texto corto.
+// Valor guardado (el mismo de siempre) y texto corto.
 export const CATEGORIAS = [
   ["Supermercado / Comida", "Comida"],
   ["Servicios / Facturas A4", "Servicios"],

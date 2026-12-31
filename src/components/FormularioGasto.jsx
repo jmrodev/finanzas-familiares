@@ -6,6 +6,7 @@ import {
   agregarRegistro,
   actualizarGasto,
 } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { Campo, Hoja } from "./comunes";
 import {
@@ -49,7 +50,7 @@ const FormularioGasto = ({ gasto, onClose, onGuardado }) => {
     categoria: gasto ? gasto.Categoría || gasto.Categoria || "Gasto" : "",
     detalle: gasto?.Detalle && gasto.Detalle !== "-" ? gasto.Detalle : "",
     monto: gasto?.Monto || "",
-    pagadoPor: gasto ? quienDe(gasto) : "Juan",
+    pagadoPor: gasto ? quienDe(gasto) : quienSoy("Juan"),
     medioPago: gasto ? medioDe(gasto) : "Transferencia",
     fotosTicket: gasto ? fotosDe(gasto) : [],
   });

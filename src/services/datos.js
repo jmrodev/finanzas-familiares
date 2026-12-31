@@ -8,8 +8,7 @@ import {
 } from "../utils/fusion.js";
 import { hoyTexto } from "../utils/fecha.js";
 import { guardar, guardarFotos, leer, leerFoto, sumar } from "./almacen.js";
-import { hayCuenta, sincronizarNube } from "./nube.js";
-import { enviarCopia } from "./planilla.js";
+import { hayCuenta, quienSoy, sincronizarNube } from "./nube.js";
 
 // Firebase es la fuente principal. Lo que está en el celular es la copia de
 // trabajo: se escribe primero acá, funciona sin conexión y después se sube.
@@ -20,18 +19,6 @@ export const HOJAS = ["Prestamos", "Gastos", "Ingresos", "Config"];
 const CLAVE_COLA_VIEJA = "ff_local_pending_queue";
 
 const CLAVE_VERSION = "ff_datos_version";
-
-const CLAVE_URL_SCRIPT = "ff_config_script_url";
-
-const URL_SCRIPT_POR_DEFECTO = import.meta.env?.VITE_SCRIPT_URL || "";
-
-export const getUrlScript = () =>
-  localStorage.getItem(CLAVE_URL_SCRIPT) ?? URL_SCRIPT_POR_DEFECTO;
-
-// Vacía significa desconectada, aunque haya una por defecto.
-export const setUrlScript = (url) => {
-  localStorage.setItem(CLAVE_URL_SCRIPT, (url || "").trim());
-};
 
 export const claveDeHoja = (hoja) => `ff_local_db_${hoja.toLowerCase()}`;
 
@@ -262,7 +249,7 @@ export const pagarCuota = async (
       "Cobro Préstamo",
       `Cobro cuota ${cuota.numero}/${cuotas.length} de ${persona} (${prestamo.ID})`,
       montoCuota,
-      "Yo",
+      quienSoy("Yo"),
       medioPago,
     ]);
   } else {
@@ -271,7 +258,7 @@ export const pagarCuota = async (
       "Pago Préstamo",
       `Pago cuota ${cuota.numero}/${cuotas.length} a ${persona} (${prestamo.ID})`,
       montoCuota,
-      "Yo",
+      quienSoy("Yo"),
       medioPago,
       "-",
     ]);
@@ -341,10 +328,11 @@ export const eliminarConfig = (id) =>
 
 // Une lo que llegó de Firebase con lo del celular. Si había dos versiones
 // distintas de un registro, la que no queda se guarda en "descartados".
-export const recibirDeFirebase = async (hoja, remotos) => {
+// `sigue` avisa si los datos todavía son del mismo lugar, propio o de la familia.
+export const recibirDeFirebase = async (hoja, remotos, sigue = () => true) => {
   await prepararDatos();
   const listos = await Promise.all(remotos.map(separarFotos));
-  for (;;) {
+  while (sigue()) {
     const antes = localStorage.getItem(claveDeHoja(hoja)) || "[]";
     const { registros, descartados } = fusionar(JSON.parse(antes), listos);
     const despues = JSON.stringify(registros);
@@ -352,6 +340,7 @@ export const recibirDeFirebase = async (hoja, remotos) => {
     // Primero se guarda lo que se va a reemplazar. Si mientras tanto cambió algo
     // en el celular, se une de nuevo con eso.
     await guardarDescartados(hoja, descartados);
+    if (!sigue()) return;
     if ((localStorage.getItem(claveDeHoja(hoja)) || "[]") !== antes) continue;
     localStorage.setItem(claveDeHoja(hoja), despues);
     avisarCambioDeDatos();
@@ -452,18 +441,5 @@ export const getColaPendiente = () => (hayCuenta() ? getPendientes() : []);
 
 export const sincronizarCola = async () => {
   await sincronizarNube();
-  await enviarCopia().catch(() => {});
   return { remaining: getColaPendiente().length };
-};
-
-export const recrearPlanilla = async () => {
-  await sincronizarNube();
-  return enviarCopia({ forzar: true });
-};
-
-export const refrescarPlanilla = async () => {
-  await enviarCopia({ forzar: true }).catch((error) =>
-    console.warn("[Planilla]", error.message),
-  );
-  return { success: true };
 };

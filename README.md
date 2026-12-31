@@ -12,13 +12,13 @@ Hace falta Node 22 o más nuevo.
 2. Crear `.env` a partir de `.env.example`, con los valores reales. Sin las claves de Firebase la app no arranca.
 3. `npm run dev` para verla en el navegador.
 
-Ojo: con las claves reales, iniciar sesión en una prueba usa los datos reales de esa cuenta, y con `VITE_SCRIPT_URL` también la planilla real.
+Ojo: con las claves reales, iniciar sesión en una prueba usa los datos reales de esa cuenta.
 
 ## Generar el APK
 
 Hace falta el SDK de Android (viene con Android Studio) y `ANDROID_HOME` configurada.
 
-- `npm run apk:prueba`: se instala al lado de la app real con el nombre "Finanzas (prueba)". No envía nada a la planilla por defecto ni a Firestore.
+- `npm run apk:prueba`: se instala al lado de la app real con el nombre "Finanzas (prueba)". No usa Firestore.
 - `npm run apk`: la app real, en `android/app/build/outputs/apk/debug/`.
 
 Antes de reemplazar la app real:
@@ -30,7 +30,19 @@ Antes de reemplazar la app real:
 
 - **Firebase es la fuente principal.** Cada cuenta de Google tiene los suyos en `usuarios/{uid}`, separados por `firestore.rules`.
 - **El celular tiene la copia de trabajo.** Se escribe primero ahí, funciona sin conexión y sube lo pendiente al volver.
-- **La planilla es una copia para consultar.** La app la reemplaza completa cuando está al día con Firebase, y nunca la lee.
+- **Con cuenta familiar**, los datos están en `familias/{id}` y los ven todas las personas que la integran. `usuarios/{uid}` guarda a qué familia pertenece cada cuenta, y lo que haya dejado aparte.
+- **La planilla es un archivo que se exporta a pedido.** La app no escribe en Google Sheets.
+
+## Cuenta familiar
+
+- Una persona la crea y sus datos pasan a ser los de la familia. Invita con un código de un solo uso, que vence a las 48 horas.
+- Quien se suma elige si comparte lo que ya tenía o lo deja aparte en su cuenta.
+- Al salir puede llevarse una copia. La última persona se la lleva siempre.
+- Quien la creó puede sacar a otras personas. Lo que no hayan llegado a subir queda en su archivo de respaldo.
+
+**Antes de usarla hay que publicar `firestore.rules`** en Firebase, en Firestore Database > Reglas. Sin eso, Firebase rechaza crear la familia.
+
+## Cómo se unen los datos
 
 Si un registro tiene dos versiones, queda la del último cambio y la otra se guarda en `descartados`, dentro del archivo de respaldo. Lo que falta en Firebase no se borra del celular: se vuelve a subir. Los borrados se guardan marcados con `_borrado`.
 
@@ -58,7 +70,6 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 3. **Instalar esta versión.** Si Android no deja actualizar encima, hay que desinstalar la original. Recién ahí se borran los datos del celular, así que antes revisá que el archivo del paso 1 abra y tenga tus registros.
 4. **Restaurar.** En Ajustes, "Restaurar respaldo" con ese archivo. Compará los totales con los de antes.
 5. **Conectar la cuenta de Google.** La app une los datos con los de la nube.
-6. **Actualizar la planilla.** Reemplazar el código por `apps-script/Codigo.gs` y, en "Administrar implementaciones", publicar una versión nueva de la misma implementación para conservar la URL. La primera copia guarda antes cada hoja como "(antes de la copia)".
 
 ## Dónde está cada cosa
 
@@ -72,13 +83,14 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/movimientos.js`        | Cobrar, pagar y saldar, con la forma de deshacerlo                                                                              |
 | `src/services/avisos.js`             | Notificaciones de vencimientos                                                                                                  |
 | `src/services/nube.js`               | Sincronización con Firestore                                                                                                    |
-| `src/services/planilla.js`           | Copia en la planilla                                                                                                            |
+| `src/services/familia.js`            | Crear la cuenta familiar, invitar, sumarse y salir                                                                              |
+| `src/services/respaldo.js`           | Archivo de respaldo y exportación a Excel                                                                                       |
+| `src/utils/excel.js`                 | Contenido del Excel                                                                                                             |
 | `src/services/almacen.js`            | Fotos y respaldos internos, en IndexedDB                                                                                        |
 | `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
 | `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
 | `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
 | `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |
-| `apps-script/Codigo.gs`              | Script para la planilla, el que la app ofrece copiar                                                                            |
 
 ## Corregido respecto del APK original
 
@@ -86,16 +98,15 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 - Los vencimientos del 29, 30 y 31 caen el último día de los meses más cortos.
 - Los pagos de cuotas ahora llegan a Firebase. Antes quedaban solo en el celular.
 - Conectar la cuenta de Google une los datos en vez de reemplazar los del celular.
-- La planilla recibe también ediciones y borrados, sin repetidos. Funciona con y sin columna ID.
+- La planilla automática se reemplazó por una exportación a Excel. El envío repetía filas y no pasaba ediciones ni borrados.
 - Sin iniciar sesión no se escribe nada en Firestore. Antes iba a una carpeta común.
 - Las fotos de tickets se guardan aparte y en partes, porque no entraban en Firestore.
 - Los préstamos nuevos ya no pueden repetir ID.
-- `Codigo.gs` arma las fórmulas del Resumen también en planillas configuradas en español. Falta probarlo en una planilla real.
 - Los gastos con tarjeta de débito restan del dinero disponible. Antes se contaban como tarjeta de crédito.
 - La fecha por defecto es la del celular. Antes, después de las 21 quedaba la del día siguiente.
 - Marcar un préstamo como saldado puede anotar el dinero cobrado o pagado. Antes ponía el saldo en cero y nada más, y cambiaba la fecha de las cuotas ya pagadas.
 
 ## Pruebas
 
-- `npm test`: cuotas, unión de datos, respaldo y script de la planilla.
-- `npm run test:nube`: sincronización y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.
+- `npm test`: cuotas, unión de datos, respaldo y Excel.
+- `npm run test:nube`: sincronización, cuenta familiar y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.

@@ -1015,3 +1015,20 @@ small.pagada svg {
     transition: none !important;
   }
 }
+
+.miembros {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.miembros li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.codigo {
+  letter-spacing: 1px;
+  user-select: all;
+  -webkit-user-select: text;
+}

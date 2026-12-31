@@ -31,6 +31,7 @@ import {
   generarCuotas,
   vencimientoEnUnMes,
 } from "../utils/cuotas";
+import { quienSoy } from "../services/nube";
 import { nuevoId } from "../utils/fusion";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { formatearMonto } from "../utils/formato";
@@ -295,7 +296,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
               "Préstamos / Tarjeta",
               `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
               form.monto,
-              "Juan",
+              quienSoy("Juan"),
               "Tarjeta de Crédito",
               "-",
             ]);
@@ -305,7 +306,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
               "Préstamos",
               `Préstamo otorgado a ${form.familiar} (${id})`,
               form.monto,
-              "Juan",
+              quienSoy("Juan"),
               "Efectivo",
               "-",
             ]);
@@ -316,7 +317,7 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
             "Préstamo Recibido",
             `Préstamo recibido de ${form.familiar} (${id})`,
             form.monto,
-            "Juan",
+            quienSoy("Juan"),
             form.origenDinero === "Tarjeta de Crédito"
               ? "Tarjeta de Crédito"
               : "Efectivo",
@@ -456,7 +457,7 @@ Muchas gracias! 🙏`;
       String(prestamo.Tipo || "")
         .toLowerCase()
         .includes("presté");
-    const codigo = generarCodigoPrestamo(prestamo, "Yo");
+    const codigo = generarCodigoPrestamo(prestamo, quienSoy("Yo"));
     const montoTexto = parseFloat(
       prestamo["Monto Total"] || prestamo.Monto || 0,
     ).toLocaleString();

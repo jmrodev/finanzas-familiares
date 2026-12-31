@@ -147,6 +147,26 @@ export const fusionar = (locales, remotos) => {
   };
 };
 
+// La app original numeraba los préstamos con cuatro cifras, así que dos personas
+// pueden tener el mismo número. En la familia llevan además una marca de quién
+// los trajo, y al volver a los datos propios la pierden.
+const ID_CORTO = /^P-(IMP-)?\d{1,6}$/;
+const marcaDe = (uid) => `-${uid.slice(0, 6)}`;
+const idEnEspacio = (id, uid, enFamilia) => {
+  const marca = marcaDe(uid);
+  if (enFamilia) return ID_CORTO.test(id) ? id + marca : id;
+  const sinMarca = id.endsWith(marca) ? id.slice(0, -marca.length) : id;
+  return ID_CORTO.test(sinMarca) ? sinMarca : id;
+};
+
+// Prepara los registros para subirlos a otro lugar: de lo propio a la familia o
+// al revés.
+export const mudar = (registros, uid, enFamilia) =>
+  registros.map(({ _subido, _viejo, ...registro }) => ({
+    ...registro,
+    ID: idEnEspacio(registro.ID, uid, enFamilia),
+  }));
+
 // Suma un respaldo a lo que hay. No pisa lo actual, salvo que esté borrado o
 // que sea lo que la app original dejó atrasado en Firebase.
 export const sumarRespaldo = (actuales, respaldo) => {

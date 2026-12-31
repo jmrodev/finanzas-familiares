@@ -14,7 +14,6 @@ import {
 import {
   getColaPendiente,
   sincronizarCola,
-  refrescarPlanilla,
   alCambiarDatos,
   leerRegistros,
 } from "./services/datos";
@@ -95,7 +94,6 @@ function App() {
   const sincronizar = async () => {
     setSincronizando(true);
     await sincronizarCola();
-    await refrescarPlanilla();
     actualizarPendientes();
     refrescar();
     setSincronizando(false);
@@ -166,7 +164,8 @@ function App() {
     );
   }
   const sinNube =
-    !!nube.error || ["reconectar", "otra-cuenta"].includes(nube.modo);
+    !!nube.error ||
+    ["reconectar", "otra-cuenta", "fuera-de-familia"].includes(nube.modo);
   const estado = [
     nube.modo === "celular"
       ? "Solo en este celular"

@@ -15,6 +15,7 @@ import {
   actualizarIngreso,
   eliminarIngreso,
 } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { hoyTexto } from "../utils/fecha";
 import { Campo, Hoja, Vacio } from "./comunes";
@@ -54,7 +55,7 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
     categoria: "Sueldo / Salario",
     detalle: "",
     monto: "",
-    recibidoPor: "Titular",
+    recibidoPor: quienSoy("Titular"),
     medioCobro: "Transferencia / Cuenta",
   });
   const cargarIngresos = async () => {
@@ -77,7 +78,7 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
       categoria: "Sueldo / Salario",
       detalle: "",
       monto: "",
-      recibidoPor: "Titular",
+      recibidoPor: quienSoy("Titular"),
       medioCobro: "Transferencia / Cuenta",
     });
     setMostrarFormulario(true);

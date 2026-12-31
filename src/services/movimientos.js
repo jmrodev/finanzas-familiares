@@ -6,6 +6,7 @@ import {
   leerRegistros,
   pagarCuota,
 } from "./datos.js";
+import { quienSoy } from "./nube.js";
 import { hoyTexto } from "../utils/fecha.js";
 import {
   cuotasGuardadas,
@@ -68,7 +69,7 @@ export const saldarPrestamo = (prestamo, medioPago) =>
         cobro ? "Cobro Préstamo" : "Pago Préstamo",
         `${cobro ? "Cobro" : "Pago"} del saldo ${cobro ? "de" : "a"} ${personaDe(prestamo)} (${prestamo.ID})`,
         saldo,
-        "Yo",
+        quienSoy("Yo"),
         medioPago,
       ]);
     }

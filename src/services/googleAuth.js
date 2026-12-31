@@ -12,7 +12,9 @@ const CLAVE_SYNC_GOOGLE = "ff_google_sync_active";
 const CLAVE_ID_PLANILLA = "ff_user_sheet_id";
 
 export const estaSincronizado = () =>
-  ["conectando", "conectado"].includes(getEstadoNube().modo);
+  ["conectando", "conectado", "fuera-de-familia"].includes(
+    getEstadoNube().modo,
+  );
 
 export const limpiarSincronizacion = () => {
   localStorage.removeItem(CLAVE_SYNC_GOOGLE);
