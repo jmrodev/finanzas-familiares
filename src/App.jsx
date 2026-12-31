@@ -26,6 +26,7 @@ import Prestamos from "./components/Prestamos";
 import Gastos from "./components/Gastos";
 import Ingresos from "./components/Ingresos";
 import FormularioGasto from "./components/FormularioGasto";
+import ControlDescuentos from "./components/ControlDescuentos";
 import AjustesNube from "./components/AjustesNube";
 
 const PESTANAS = [
@@ -50,6 +51,8 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(Date.now());
   // null, {} para un gasto nuevo, o un gasto fijo por anotar.
   const [cargandoGasto, setCargandoGasto] = useState(null);
+  // null, o { mes, persona } con lo que se quiere ver (puede ir vacío).
+  const [descuentos, setDescuentos] = useState(null);
   const [aviso, setAviso] = useState(null);
   const temporizadorAviso = useRef(null);
   // Mensaje breve abajo. Con `deshacer` muestra el botón para volver atrás; sin
@@ -239,6 +242,7 @@ function App() {
             onAvisosCambiados={refrescar}
             onAnotarFijo={setCargandoGasto}
             onDataChanged={refrescar}
+            onVerDescuentos={setDescuentos}
             onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
           />
         )}
@@ -253,6 +257,7 @@ function App() {
         {pestana === "ingresos" && (
           <Ingresos
             refreshKey={refreshKey}
+            onVerDescuentos={setDescuentos}
             onDataChanged={refrescar}
             onAviso={avisar}
           />
@@ -260,6 +265,7 @@ function App() {
         {pestana === "gastos" && (
           <Gastos
             refreshKey={refreshKey}
+            onVerDescuentos={() => setDescuentos({})}
             onDataChanged={refrescar}
             onAviso={avisar}
           />
@@ -289,6 +295,14 @@ function App() {
             avisar("Listo, este mes no se anota", deshacer);
             refrescar();
           }}
+        />
+      )}
+      {descuentos && (
+        <ControlDescuentos
+          inicial={descuentos}
+          refreshKey={refreshKey}
+          onDataChanged={refrescar}
+          onClose={() => setDescuentos(null)}
         />
       )}
       <nav className="pestanas">
