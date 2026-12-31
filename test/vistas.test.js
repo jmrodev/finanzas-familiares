@@ -7,6 +7,7 @@ import {
   saldoDe,
   cuotasGuardadas,
 } from "../src/utils/prestamo.js";
+import { calcularTotales } from "../src/utils/totales.js";
 import {
   cuotasPorVencer,
   textoVencimiento,
@@ -88,4 +89,22 @@ test("el origen del dinero se separa de las observaciones", () => {
 test("un préstamo saldado tiene saldo cero", () => {
   assert.equal(saldoDe({ "Monto Total": "500", "Saldo Pendiente": "0" }), 0);
   assert.deepEqual(cuotasGuardadas({}), []);
+});
+
+test("el débito resta del disponible y el crédito va aparte", () => {
+  const gasto = (medio, Monto) => ({ "Medio de Pago": medio, Monto });
+  const totales = calcularTotales(
+    [],
+    [
+      gasto("Tarjeta Débito", "100"),
+      gasto("Tarjeta de Debito", "20"),
+      gasto("Efectivo", "3"),
+      gasto("Tarjeta Crédito", "5000"),
+      gasto("Tarjeta de Crédito", "700"),
+    ],
+    [{ Monto: "1000" }],
+  );
+  assert.equal(totales.salidas, 123);
+  assert.equal(totales.tarjeta, 5700);
+  assert.equal(totales.entradas, 1000);
 });

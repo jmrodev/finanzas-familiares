@@ -13,7 +13,7 @@ const SECCIONES = [
   [
     "Inicio",
     [
-      "Dinero disponible es todo lo que entró menos lo que salió. Los consumos con tarjeta se muestran aparte porque se pagan con el resumen.",
+      "Dinero disponible es todo lo que entró menos lo que salió. Lo pagado con tarjeta de crédito se muestra aparte porque se paga con el resumen.",
       "Los montos de Inicio arrancan ocultos. Tocá Mostrar para verlos.",
       "En Próximos vencimientos están las cuotas atrasadas y las de los próximos 30 días. Tocá una para ir al préstamo.",
     ],

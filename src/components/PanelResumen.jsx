@@ -3,7 +3,7 @@ import { CreditCard, Eye, EyeOff, HandCoins, Plus } from "lucide-react";
 import { leerRegistros } from "../services/datos";
 import { confirmarConHuella } from "../services/biometria";
 import { formatearMonto, partesDeFecha } from "../utils/formato";
-import { esPrestamoDado, saldoDe } from "../utils/prestamo";
+import { calcularTotales } from "../utils/totales";
 import {
   cuotasPorVencer,
   textoVencimiento,
@@ -13,33 +13,6 @@ import { Vacio } from "./comunes";
 
 const DIAS_A_LA_VISTA = 30;
 const FILAS_A_LA_VISTA = 4;
-
-const calcularTotales = (prestamos, gastos, ingresos) => {
-  const totales = {
-    meDeben: 0,
-    yoDebo: 0,
-    salidas: 0,
-    tarjeta: 0,
-    entradas: 0,
-  };
-  prestamos.forEach((prestamo) => {
-    const saldo = saldoDe(prestamo);
-    if (saldo > 0) {
-      totales[esPrestamoDado(prestamo) ? "meDeben" : "yoDebo"] += saldo;
-    }
-  });
-  gastos.forEach((gasto) => {
-    const medio = String(
-      gasto["Medio de Pago"] || gasto.MedioPago || gasto.medioPago || "",
-    ).toLowerCase();
-    totales[medio.includes("tarjeta") ? "tarjeta" : "salidas"] +=
-      parseFloat(gasto.Monto || gasto.monto || 0) || 0;
-  });
-  ingresos.forEach((ingreso) => {
-    totales.entradas += parseFloat(ingreso.Monto || ingreso.monto || 0) || 0;
-  });
-  return totales;
-};
 
 const PanelResumen = ({
   refreshKey,
@@ -184,7 +157,7 @@ const PanelResumen = ({
       <section className="tarjeta">
         <CreditCard size={22} />
         <div>
-          <strong>Consumos con tarjeta</strong>
+          <strong>Tarjeta de crédito</strong>
           <small>Se pagan con el resumen, no restan del disponible</small>
         </div>
         <span className="monto">{mostrar(totales.tarjeta)}</span>

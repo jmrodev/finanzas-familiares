@@ -46,6 +46,7 @@ Antes de reemplazar la app real:
 - Los registros ya no se envían repetidos a la planilla cuando la conexión o el script están lentos.
 - La app manda el ID de gastos e ingresos aparte, y `Codigo.gs` lo pone solo si la hoja tiene columna ID. Funciona con planillas con y sin esa columna. Los montos se guardan como números.
 - `Codigo.gs` arma las fórmulas del Resumen también en planillas configuradas en español. Falta probarlo en una planilla real.
+- Los gastos con tarjeta de débito restan del dinero disponible. Antes se contaban como tarjeta de crédito.
 
 ## Problemas conocidos, heredados del original
 
