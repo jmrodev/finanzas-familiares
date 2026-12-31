@@ -2,6 +2,7 @@ import { useState } from "react";
 import { guardarTope } from "../services/planes";
 import { topesDe } from "../utils/topes";
 import { Campo, Hoja } from "./comunes";
+import CampoMonto from "./CampoMonto";
 import { CATEGORIAS } from "./categoriasGasto";
 
 const Topes = ({ config, onClose, onGuardado }) => {
@@ -32,16 +33,10 @@ const Topes = ({ config, onClose, onGuardado }) => {
         <div className="dos-columnas">
           {CATEGORIAS.map(([valor, texto]) => (
             <Campo etiqueta={`${texto} ($)`} key={valor}>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
+              <CampoMonto
                 placeholder="Sin tope"
-                value={montos[valor]}
-                onChange={(e) =>
-                  setMontos({ ...montos, [valor]: e.target.value })
-                }
+                valor={montos[valor]}
+                onChange={(monto) => setMontos({ ...montos, [valor]: monto })}
               />
             </Campo>
           ))}

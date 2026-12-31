@@ -1,5 +1,5 @@
 import { monedaDe, montoHoy } from "./moneda.js";
-import { esPrestamoDado, saldoDe } from "./prestamo.js";
+import { esPrestamoDado, ingresosReales, saldoDe } from "./prestamo.js";
 
 // Lo prestado en dólares va aparte: no se suma con los pesos.
 export const calcularTotales = (prestamos, gastos, ingresos, uvaHoy) => {
@@ -29,7 +29,7 @@ export const calcularTotales = (prestamos, gastos, ingresos, uvaHoy) => {
     totales[esCredito ? "tarjeta" : "salidas"] +=
       parseFloat(gasto.Monto || gasto.monto || 0) || 0;
   });
-  ingresos.forEach((ingreso) => {
+  ingresosReales(ingresos, prestamos).forEach((ingreso) => {
     totales.entradas += parseFloat(ingreso.Monto || ingreso.monto || 0) || 0;
   });
   return totales;

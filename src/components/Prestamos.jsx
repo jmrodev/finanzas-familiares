@@ -19,7 +19,12 @@ import {
   actualizarPrestamo,
   eliminarPrestamo,
 } from "../services/datos";
-import { registrarCuota, saldarPrestamo } from "../services/movimientos";
+import {
+  anotarEntrega,
+  corregirOrigen,
+  registrarCuota,
+  saldarPrestamo,
+} from "../services/movimientos";
 import { confirmarConHuella } from "../services/biometria";
 import {
   generarCodigoPrestamo,
@@ -55,6 +60,7 @@ import {
 import { diasHasta, textoVencimiento, urgencia } from "../utils/vencimientos";
 import { coincide } from "../utils/busqueda";
 import { Buscador, Campo, Hoja, Opciones, Vacio } from "./comunes";
+import CampoMonto from "./CampoMonto";
 import CobroPrestamo from "./CobroPrestamo";
 import useUva from "./useUva";
 
@@ -230,11 +236,12 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
       completar("cotizacion", await getDolar());
     }
   };
-  // Con tarjeta siempre salen pesos.
+  const conTarjeta = form.origenDinero === "Tarjeta de Crédito";
+  // Compré con la tarjeta de otra persona: no entró dinero, solo una deuda.
+  const tarjetaAjena = conTarjeta && !form.tipo.includes("Dado");
   const enPesos =
-    form.moneda !== "USD" ||
-    form.origenDinero === "Tarjeta de Crédito" ||
-    form.entrega === "ARS";
+    !tarjetaAjena &&
+    (form.moneda !== "USD" || conTarjeta || form.entrega === "ARS");
   const elegirContacto = async () => {
     try {
       let permisos = await Contacts.checkPermissions();
@@ -308,6 +315,9 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
           }),
           ...camposDeMoneda(form.moneda, form.uvaInicial),
         });
+        if (form.origenDinero !== formOriginal.origenDinero) {
+          await corregirOrigen(prestamoEditando.ID);
+        }
       } else {
         const cuotas = generarCuotas(
           form.monto,
@@ -337,45 +347,17 @@ const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
           form.moneda === "USD"
             ? Math.round(form.monto * form.cotizacion * 100) / 100
             : form.monto;
-        const esDado =
-          form.tipo.includes("Dado") || form.tipo.includes("Presté");
-        const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
-        if (!enPesos) {
-          // Se entregaron dólares: los pesos disponibles no cambian.
-        } else if (esDado) {
-          if (form.origenDinero === "Tarjeta de Crédito") {
-            await agregarRegistro("Gastos", [
-              form.fechaRegistro,
-              "Préstamos / Tarjeta",
-              `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
-              montoPesos,
-              quienSoy("Juan"),
-              "Tarjeta de Crédito",
-              "-",
-            ]);
-          } else {
-            await agregarRegistro("Gastos", [
-              form.fechaRegistro,
-              "Préstamos",
-              `Préstamo otorgado a ${form.familiar} (${id})`,
-              montoPesos,
-              quienSoy("Juan"),
-              "Efectivo",
-              "-",
-            ]);
-          }
-        } else {
-          await agregarRegistro("Ingresos", [
-            form.fechaRegistro,
-            "Préstamo Recibido",
-            `Préstamo recibido de ${form.familiar} (${id})`,
-            montoPesos,
-            quienSoy("Juan"),
-            form.origenDinero === "Tarjeta de Crédito"
-              ? "Tarjeta de Crédito"
-              : "Efectivo",
-          ]);
-        }
+        await anotarEntrega(
+          {
+            ID: id,
+            Fecha: form.fechaRegistro,
+            Tipo: form.tipo,
+            Origen: form.origenDinero,
+            "Familiar/Persona": form.familiar,
+            Cuotas: cuotas,
+          },
+          enPesos ? montoPesos : 0,
+        );
       }
       setMostrarFormulario(false);
       onAviso(prestamoEditando ? "Cambios guardados" : "Préstamo guardado");
@@ -820,6 +802,13 @@ ${codigo}
                   ["Tarjeta de Crédito", "Con tarjeta de crédito"],
                 ]}
               />
+              {conTarjeta && (
+                <p className="nota">
+                  {tarjetaAjena
+                    ? "Compraste con la tarjeta de otra persona: queda como deuda y no suma a tu dinero disponible. Baja cuando pagás cada cuota."
+                    : "Compraste con tu tarjeta para otra persona: no resta de tu dinero disponible, porque se paga con el resumen."}
+                </p>
+              )}
               <Campo etiqueta="Persona">
                 <input
                   type="text"
@@ -881,15 +870,14 @@ ${codigo}
                     : "Monto total ($)"
                 }
               >
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
+                <CampoMonto
                   name="monto"
                   className="campo-monto"
                   placeholder="0"
-                  value={form.monto}
-                  onChange={handleChange}
+                  valor={form.monto}
+                  onChange={(monto) =>
+                    setForm((previo) => ({ ...previo, monto }))
+                  }
                 />
               </Campo>
               {form.moneda === "UVA" && (
@@ -897,13 +885,12 @@ ${codigo}
                   etiqueta={`Valor de la UVA el ${formatearFecha(form.fechaRegistro)}`}
                   ayuda="Se completa solo si hay internet."
                 >
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
+                  <CampoMonto
                     name="uvaInicial"
-                    value={form.uvaInicial}
-                    onChange={handleChange}
+                    valor={form.uvaInicial}
+                    onChange={(uvaInicial) =>
+                      setForm((previo) => ({ ...previo, uvaInicial }))
+                    }
                   />
                 </Campo>
               )}
@@ -925,13 +912,12 @@ ${codigo}
                       etiqueta="Cotización del dólar ($)"
                       ayuda="Propone el blue, venta. Podés cambiarla."
                     >
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
+                      <CampoMonto
                         name="cotizacion"
-                        value={form.cotizacion}
-                        onChange={handleChange}
+                        valor={form.cotizacion}
+                        onChange={(cotizacion) =>
+                          setForm((previo) => ({ ...previo, cotizacion }))
+                        }
                       />
                     </Campo>
                   ) : (
@@ -1030,7 +1016,7 @@ ${codigo}
                 <p className="nota">
                   {form.origenDinero === "Tarjeta de Crédito"
                     ? "Con tarjeta de crédito"
-                    : enPesos
+                    : enPesos || prestamoEditando
                       ? "En efectivo o transferencia"
                       : "Entregado en dólares"}
                   {form.moneda === "UVA" && ", se ajusta por inflación"}

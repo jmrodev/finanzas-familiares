@@ -6,6 +6,7 @@ import { hoyTexto } from "../utils/fecha";
 import { fijosDe, nombreDeFijo } from "../utils/fijos";
 import { formatearMonto } from "../utils/formato";
 import { Campo, Hoja, Vacio } from "./comunes";
+import CampoMonto from "./CampoMonto";
 import { CATEGORIAS, MEDIOS, nombreDeCategoria } from "./categoriasGasto";
 
 const NUEVO = {
@@ -75,13 +76,10 @@ const GastosFijos = ({ config, quien, onClose, onCambio, onAviso }) => {
           </Campo>
           <div className="dos-columnas">
             <Campo etiqueta="Monto habitual ($)">
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
+              <CampoMonto
                 name="monto"
-                value={form.Monto}
-                onChange={cambiar("Monto")}
+                valor={form.Monto}
+                onChange={(Monto) => setForm({ ...form, Monto })}
               />
             </Campo>
             <Campo etiqueta="Día que vence">

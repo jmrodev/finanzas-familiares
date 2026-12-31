@@ -45,3 +45,23 @@ export const origenDe = (prestamo) =>
   (/^\s*\[💳 Tarjeta\]/u.test(String(prestamo.Observaciones || ""))
     ? "Tarjeta de Crédito"
     : "Efectivo");
+
+export const esConTarjeta = (prestamo) =>
+  origenDe(prestamo) === "Tarjeta de Crédito";
+
+// Si te prestan la tarjeta para una compra no entra dinero: es solo una deuda.
+// Las versiones anteriores lo anotaban igual como ingreso. Acá se dejan afuera
+// esos registros, sin borrarlos. Manda el préstamo; si ya no está, el medio.
+export const ingresosReales = (ingresos, prestamos) => {
+  const porId = new Map(prestamos.map((p) => [String(p.ID), p]));
+  return ingresos.filter((ingreso) => {
+    if ((ingreso.Categoría || ingreso.categoria) !== "Préstamo Recibido") {
+      return true;
+    }
+    const [, id] = /\(([^()]+)\)\s*$/.exec(ingreso.Detalle || "") || [];
+    const prestamo = porId.get(id);
+    return prestamo
+      ? !esConTarjeta(prestamo)
+      : ingreso["Medio de Pago"] !== "Tarjeta de Crédito";
+  });
+};

@@ -17,7 +17,7 @@ import {
 const hoy = new Date(2026, 11, 31, 22, 30);
 
 test("los montos se escriben como en Argentina", () => {
-  assert.equal(formatearMonto("245500.5"), "$245.500,5");
+  assert.equal(formatearMonto("245500.5"), "$245.500,50");
   assert.equal(formatearMonto(-1200), "-$1.200");
   assert.equal(formatearMonto(undefined), "$0");
 });

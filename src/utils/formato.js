@@ -1,8 +1,18 @@
-const formato = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+const entero = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
+const conDecimales = new Intl.NumberFormat("es-AR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+// 1234 -> "1.234" y 1234.5 -> "1.234,50"
+export const formatearNumero = (valor) => {
+  const numero = Math.round((parseFloat(valor) || 0) * 100) / 100;
+  return (Number.isInteger(numero) ? entero : conDecimales).format(numero);
+};
 
 export const formatearMonto = (monto) => {
   const numero = parseFloat(monto) || 0;
-  return `${numero < 0 ? "-" : ""}$${formato.format(Math.abs(numero))}`;
+  return `${numero < 0 ? "-" : ""}$${formatearNumero(Math.abs(numero))}`;
 };
 
 const MESES = [

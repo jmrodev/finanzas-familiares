@@ -13,6 +13,7 @@ import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { deFijo, nombreDeFijo } from "../utils/fijos";
 import { avisoDeTope } from "../utils/topes";
 import { Campo, Hoja } from "./comunes";
+import CampoMonto from "./CampoMonto";
 import {
   CATEGORIAS,
   MEDIOS,
@@ -202,15 +203,12 @@ const FormularioGasto = ({
     >
       <form className="formulario" onSubmit={guardar} noValidate>
         <Campo etiqueta="Monto ($)">
-          <input
-            type="number"
-            inputMode="decimal"
-            step="any"
+          <CampoMonto
             name="monto"
             className="campo-monto"
             placeholder="0"
-            value={form.monto}
-            onChange={handleChange}
+            valor={form.monto}
+            onChange={(monto) => cambiar({ monto })}
             autoFocus={!gasto}
           />
         </Campo>
