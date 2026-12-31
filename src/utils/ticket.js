@@ -110,6 +110,9 @@ export const textoDeError = (error) => {
   if (error?.code === "sin-cuenta") {
     return "Para usar la IA, conectá tu cuenta de Google en Ajustes.";
   }
+  if (error?.code === "demora-celular") {
+    return "Google tardó demasiado en comprobar el celular. Fijate la conexión y probá de nuevo.";
+  }
   if (error?.code === "demora" || error?.name === "AbortError") {
     return "La IA tardó demasiado. Probá de nuevo.";
   }

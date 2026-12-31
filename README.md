@@ -61,7 +61,7 @@ En un gasto nuevo, "Completar con foto" manda la foto del ticket a Gemini, por F
 
 - Se manda solo la imagen, sin la ubicación ni los demás datos escondidos del archivo, y un pedido fijo (`PEDIDO`, en `src/utils/ticket.js`).
 - En el plan gratis, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Con el plan pago, no las usa para eso. [Condiciones](https://ai.google.dev/gemini-api/terms): el servicio es para mayores de 18.
-- Los modelos están en `MODELOS`, en `src/services/ia.js`. Antes de cambiarlos, mirar [cuáles siguen vigentes](https://firebase.google.com/docs/ai-logic/models).
+- Los modelos están en `MODELOS`, en `src/services/ia.js`: primero el más rápido, y si en 8 segundos no responde se suma el otro. Antes de cambiarlos, mirar [cuáles siguen vigentes](https://firebase.google.com/docs/ai-logic/models).
 - No hay ninguna clave de Gemini en la app. Firebase acepta el pedido solo si App Check comprueba, con Play Integrity, que sale de esta app, con su firma y en un celular certificado. No anda en el navegador, en la versión de prueba ni en celulares rooteados.
 
 Para activarla en Firebase, una sola vez:
@@ -135,6 +135,7 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/ia.js`                 | Lectura de tickets con Gemini y prueba de la conexión                                                                           |
 | `src/services/borrador.js`           | Retomar un gasto si Android cierra la app con la cámara abierta                                                                 |
 | `src/utils/ticket.js`                | Qué se le pide a la IA y qué se acepta de su respuesta                                                                          |
+| `src/utils/relevo.js`                | Pasar a otro modelo si el primero falla o demora                                                                                |
 | `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
 | `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |
 
