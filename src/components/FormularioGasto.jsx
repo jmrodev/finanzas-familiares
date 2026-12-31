@@ -7,6 +7,7 @@ import {
   actualizarGasto,
   leerConfig,
 } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { guardarFijo, omitirFijo } from "../services/planes";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { deFijo, nombreDeFijo } from "../utils/fijos";
@@ -58,7 +59,7 @@ const FormularioGasto = ({
     categoria: previo ? previo.Categoría || previo.Categoria || "Gasto" : "",
     detalle: previo?.Detalle && previo.Detalle !== "-" ? previo.Detalle : "",
     monto: previo?.Monto || "",
-    pagadoPor: previo ? quienDe(previo) : "Juan",
+    pagadoPor: previo ? quienDe(previo) : quienSoy("Juan"),
     medioPago: previo ? medioDe(previo) : "Transferencia",
     fotosTicket: gasto ? fotosDe(gasto) : [],
   });

@@ -1,9 +1,71 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada cuenta ve y cambia solo lo suyo. Lo demás queda cerrado.
+    function familia(id) {
+      return get(/databases/$(database)/documents/familias/$(id)).data;
+    }
+    function esMiembro(id) {
+      return request.auth != null && request.auth.uid in familia(id).miembros;
+    }
+
+    // Lo propio de cada cuenta.
     match /usuarios/{uid}/{documento=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /familias/{id} {
+      function antes() { return resource.data; }
+      function despues() { return request.resource.data; }
+      function cambios() { return despues().miembros.diff(antes().miembros); }
+      function tocaSolo(campos) {
+        return despues().diff(antes()).affectedKeys().hasOnly(campos);
+      }
+      function invitacion(codigo) {
+        return /databases/$(database)/documents/invitaciones/$(codigo);
+      }
+      // Con una invitación vigente, que se gasta en la misma operación.
+      function seSuma() {
+        let yo = request.auth.uid;
+        return !(yo in antes().miembros)
+          && tocaSolo(['miembros'])
+          && cambios().affectedKeys().hasOnly([yo])
+          && yo in despues().miembros
+          && get(invitacion(despues().miembros[yo].codigo)).data.familia == id
+          && get(invitacion(despues().miembros[yo].codigo)).data.vence > request.time
+          && !existsAfter(invitacion(despues().miembros[yo].codigo));
+      }
+      // Cada persona puede irse. Sacar a otra, solo quien administra.
+      function salen() {
+        let yo = request.auth.uid;
+        return yo in antes().miembros
+          && tocaSolo(['miembros', 'duenio'])
+          && cambios().affectedKeys() == cambios().removedKeys()
+          && cambios().removedKeys().size() == 1
+          && (cambios().removedKeys().hasOnly([yo]) || antes().duenio == yo)
+          && (despues().duenio == antes().duenio || antes().duenio == yo)
+          && (despues().duenio in despues().miembros || despues().miembros.size() == 0);
+      }
+      allow get: if request.auth != null && request.auth.uid in resource.data.miembros;
+      allow create: if request.auth != null
+        && despues().duenio == request.auth.uid
+        && despues().miembros.keys().hasOnly([request.auth.uid])
+        && despues().miembros.size() == 1;
+      allow update: if request.auth != null && (seSuma() || salen());
+
+      match /{coleccion}/{documento} {
+        allow read, write: if esMiembro(id);
+      }
+    }
+
+    // Se leen de a una y sabiendo el código; no se pueden listar.
+    match /invitaciones/{codigo} {
+      allow get: if request.auth != null;
+      allow create: if esMiembro(request.resource.data.familia)
+        && request.resource.data.vence is timestamp
+        && request.resource.data.vence < request.time + duration.value(3, 'd');
+      allow delete: if esMiembro(resource.data.familia)
+        || (request.auth != null && request.auth.uid in
+          getAfter(/databases/$(database)/documents/familias/$(resource.data.familia)).data.miembros);
     }
   }
 }

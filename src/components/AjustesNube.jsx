@@ -1,37 +1,23 @@
 import { useState } from "react";
-import {
-  BookOpen,
-  Check,
-  CircleCheck,
-  Copy,
-  LogOut,
-  Share2,
-  Unlink,
-} from "lucide-react";
-import { Share } from "@capacitor/share";
+import { BookOpen, CircleCheck, LogOut } from "lucide-react";
 import { getUsuarioSesion, setUsuarioSesion } from "../services/firebase";
-import { getUrlScript, setUrlScript, recrearPlanilla } from "../services/datos";
 import {
   estaSincronizado,
   limpiarSincronizacion,
   iniciarSesionGoogle,
   cerrarSesionGoogle,
 } from "../services/googleAuth";
-import { Campo, Hoja } from "./comunes";
+import { Hoja } from "./comunes";
 import { AjusteAvisos } from "./PreguntaAvisos";
+import CuentaFamiliar from "./CuentaFamiliar";
 import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
-import codigoAppsScript from "../../apps-script/Codigo.gs?raw";
 
 const AjustesNube = ({ onClose, onSaved }) => {
   const [usuario, setUsuario] = useState(getUsuarioSesion());
   const [sincronizado, setSincronizado] = useState(estaSincronizado());
   const [conectando, setConectando] = useState(false);
-  const [recreando, setRecreando] = useState(false);
-  const [urlScript, setUrl] = useState(getUrlScript());
-  const [mostrarGuia, setMostrarGuia] = useState(false);
   const [mostrarManual, setMostrarManual] = useState(false);
-  const [copiado, setCopiado] = useState(false);
   const conectarGoogle = async () => {
     setConectando(true);
     try {
@@ -63,94 +49,6 @@ const AjustesNube = ({ onClose, onSaved }) => {
     setSincronizado(false);
     localStorage.removeItem("ff_google_sync_active");
     localStorage.removeItem("ff_firebase_user_session");
-    if (onSaved) {
-      onSaved();
-    }
-  };
-  const guardarUrl = async () => {
-    if (!urlScript.trim().startsWith("http")) {
-      return alert(
-        "Ingresá una URL válida que comience con https://script.google.com/...",
-      );
-    }
-    setUrlScript(urlScript.trim());
-    if (onSaved) {
-      onSaved();
-    }
-    if (
-      window.confirm(`¡Planilla vinculada con éxito!
-
-¿Querés copiar ahora todos tus préstamos, gastos e ingresos a la planilla? Reemplaza lo que hay en esas hojas; el script guarda antes una copia.`)
-    ) {
-      setRecreando(true);
-      try {
-        const resultado = await recrearPlanilla();
-        alert(
-          `¡Listo! Se copiaron a tu planilla ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
-        );
-      } catch (v) {
-        alert("No se pudo copiar a la planilla: " + v.message);
-      } finally {
-        setRecreando(false);
-      }
-    }
-  };
-
-  const copiarCodigo = () => {
-    navigator.clipboard.writeText(codigoAppsScript);
-    setCopiado(true);
-    setTimeout(() => setCopiado(false), 2500);
-  };
-  const compartirInstrucciones = async () => {
-    const titulo =
-      "Instrucciones para Vincular Google Sheets a Finanzas Familiares";
-    let texto = `Hola!
-
-Acá tenés las instrucciones y enlaces para conectar tu Google Sheets con la app Finanzas Familiares:
-
-`;
-    texto += `1️⃣ Crear Planilla nueva en blanco:
-👉 https://sheets.new
-
-`;
-    texto += `2️⃣ En la planilla, ir al menú superior: Extensiones > Apps Script
-`;
-    texto += `(Si estás en el celular desde Chrome, activá los 3 puntos > 'Sitio para computadoras')
-
-`;
-    texto += `3️⃣ Borrar lo que haya y pegar el siguiente código:
-
-`;
-    texto += `----------------------------------------
-${codigoAppsScript}
-----------------------------------------
-
-`;
-    texto += `4️⃣ Arriba a la derecha tocar: Implementar > Nueva implementación > Tipo: 'Aplicación Web'
-`;
-    texto += `   - Ejecutar como: 'Yo'
-`;
-    texto += `   - Quién tiene acceso: 'Cualquier persona' (o Anyone)
-
-`;
-    texto += `5️⃣ Copiar la URL de la aplicación web (/exec) y pegarla en Ajustes de la App.
-
-Listo!`;
-    try {
-      await Share.share({
-        title: titulo,
-        text: texto,
-        dialogTitle: "Enviar Instrucciones por Mail / WhatsApp...",
-      });
-    } catch {
-      const I = `mailto:?subject=${encodeURIComponent(titulo)}&body=${encodeURIComponent(texto)}`;
-      window.open(I, "_blank");
-    }
-  };
-  const desconectarPlanilla = () => {
-    setUrl("");
-    setUrlScript("");
-    alert("Planilla de Google Sheets desconectada.");
     if (onSaved) {
       onSaved();
     }
@@ -204,82 +102,9 @@ Listo!`;
           <RespaldoDatos />
         </section>
 
-        <AjusteAvisos onCambio={() => onSaved?.()} />
+        <CuentaFamiliar />
 
-        <section className="ajuste">
-          <h3>Copia en Google Sheets</h3>
-          <p className="nota">
-            {urlScript
-              ? "La planilla es una copia para consultar: lo que cambies ahí no vuelve a la app."
-              : "Opcional: una copia para consultar en una planilla tuya."}
-          </p>
-          <button
-            type="button"
-            className="btn"
-            aria-expanded={mostrarGuia}
-            onClick={() => setMostrarGuia(!mostrarGuia)}
-          >
-            {mostrarGuia ? "Ocultar pasos" : "Ver pasos y configurar"}
-          </button>
-          {mostrarGuia && (
-            <div className="formulario">
-              <ol className="guia">
-                <li>
-                  Creá una planilla en{" "}
-                  <a href="https://sheets.new" target="_blank" rel="noreferrer">
-                    sheets.new
-                  </a>
-                  .
-                </li>
-                <li>
-                  Abrí <b>{"Extensiones > Apps Script"}</b>.
-                </li>
-                <li>
-                  Pegá el código y tocá{" "}
-                  <b>{"Implementar > Nueva implementación > Aplicación web"}</b>
-                  .
-                </li>
-                <li>Copiá la URL que te da Google y pegala acá abajo.</li>
-              </ol>
-              <button type="button" className="btn" onClick={copiarCodigo}>
-                {copiado ? <Check size={16} /> : <Copy size={16} />}
-                {copiado ? "Código copiado" : "Copiar código"}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={compartirInstrucciones}
-              >
-                <Share2 size={16} /> Mandarme los pasos
-              </button>
-              <Campo etiqueta="URL de Apps Script (termina en /exec)">
-                <input
-                  type="url"
-                  placeholder="https://script.google.com/..."
-                  value={urlScript}
-                  onChange={(e) => setUrl(e.target.value)}
-                />
-              </Campo>
-              <button
-                type="button"
-                className="btn btn-principal"
-                onClick={guardarUrl}
-                disabled={recreando}
-              >
-                {recreando ? "Enviando datos..." : "Guardar planilla"}
-              </button>
-              {urlScript && (
-                <button
-                  type="button"
-                  className="btn btn-peligro"
-                  onClick={desconectarPlanilla}
-                >
-                  <Unlink size={16} /> Desconectar planilla
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+        <AjusteAvisos onCambio={() => onSaved?.()} />
 
         <section className="ajuste">
           <h3>Ayuda</h3>

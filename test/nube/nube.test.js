@@ -3,38 +3,15 @@ import "../entorno.js";
 import { ls } from "../entorno.js";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { deleteApp, initializeApp } from "firebase/app";
 import {
   collection,
-  connectFirestoreEmulator,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
-  getFirestore,
   setDoc,
 } from "firebase/firestore";
-
-const apps = [];
-const abrir = (uid) => {
-  const app = initializeApp(
-    { projectId: "demo-ff", apiKey: "x" },
-    `${uid}-${apps.length}`,
-  );
-  apps.push(app);
-  const db = getFirestore(app);
-  connectFirestoreEmulator(db, "127.0.0.1", 8085, {
-    mockUserToken: { sub: uid, user_id: uid },
-  });
-  return db;
-};
-const hasta = async (condicion, que) => {
-  for (let i = 0; i < 100; i++) {
-    if (await condicion()) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  assert.fail(`no pasó: ${que}`);
-};
+import { abrir, cerrar, hasta } from "./emulador.js";
 
 const fotoGrande = "data:image/jpeg;base64," + "A1b2".repeat(500_000);
 ls.setItem(
@@ -54,16 +31,6 @@ ls.setItem(
     { ID: "G-1", Fecha: "2026-09-01", Monto: "10", ticketFotos: [fotoGrande] },
   ]),
 );
-ls.setItem("ff_config_script_url", "https://script.invalid/exec");
-const copias = [];
-globalThis.fetchReal = globalThis.fetch;
-globalThis.fetch = async (url, op) => {
-  if (!String(url).startsWith("https://script.invalid"))
-    return fetchReal(url, op);
-  copias.push(JSON.parse(op.body));
-  return { ok: true, json: async () => ({ status: "success", copia: true }) };
-};
-
 const datos = await import("../../src/services/datos.js");
 const nube = await import("../../src/services/nube.js");
 const db = abrir("ana");
@@ -72,7 +39,7 @@ const en = (base, ruta) => doc(base, `usuarios/ana/${ruta}`);
 
 after(async () => {
   nube.desconectarNube();
-  await Promise.all(apps.map(deleteApp));
+  await cerrar();
 });
 
 test("primera conexión: une, sube y no pierde nada", async () => {
@@ -90,7 +57,6 @@ test("primera conexión: une, sube y no pierde nada", async () => {
     Monto: "20",
     _updatedAt: "2026-09-02T00:00:00.000Z",
   });
-  assert.equal(copias.length, 0);
   nube.conectarNube(db, { uid: "ana", email: "ana@example.com" });
   await hasta(() => nube.estaAlDia(), "quedar al día");
   assert.equal(
@@ -108,14 +74,6 @@ test("primera conexión: une, sube y no pierde nada", async () => {
     .join("");
   assert.equal(texto, fotoGrande);
   assert.equal((await datos.armarRespaldo()).descartados.length, 1);
-});
-test("la planilla recibe la lista completa", async () => {
-  await datos.sincronizarCola();
-  const n = copias.length;
-  assert.equal(copias.at(-1).hojas.Gastos.length, 2);
-  assert.equal(copias.at(-1).cuenta, "ana");
-  await datos.sincronizarCola();
-  assert.equal(copias.length, n);
 });
 test("un cambio de otro celular llega solo", async () => {
   await setDoc(en(otro, "gastos/G-2"), {

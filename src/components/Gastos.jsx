@@ -6,6 +6,7 @@ import {
   eliminarGasto,
   leerConfig,
 } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { Vacio } from "./comunes";
 import { iconoDeCategoria, nombreDeCategoria } from "./categoriasGasto";
@@ -73,7 +74,7 @@ const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
       {mostrarFijos && (
         <GastosFijos
           config={config}
-          quien="Juan"
+          quien={quienSoy("Juan")}
           onClose={() => setMostrarFijos(false)}
           onCambio={onDataChanged}
           onAviso={onAviso}

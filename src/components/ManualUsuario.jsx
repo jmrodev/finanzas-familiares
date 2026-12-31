@@ -53,11 +53,20 @@ const SECCIONES = [
     ],
   ],
   [
-    "Nube y planilla",
+    "Cuenta familiar",
+    [
+      "Cada persona usa su celular con su cuenta de Google y todas ven los mismos préstamos, gastos e ingresos.",
+      "En Ajustes, una persona la crea y toca Invitar. Las demás tocan Tengo un código.",
+      "Cada código sirve una sola vez y vence a las 48 horas.",
+      "Al salir podés llevarte una copia de lo de la familia.",
+    ],
+  ],
+  [
+    "Nube y archivos",
     [
       "La app funciona sin internet.",
       "Con tu cuenta de Google conectada, tus datos se guardan en Firebase. El celular tiene una copia.",
-      "La planilla de Google Sheets es una copia para consultar: lo que cambies ahí no vuelve a la app.",
+      "Con Exportar a Excel armás una planilla para mirar o imprimir. También se abre con Google Sheets.",
       "Con Guardar respaldo, en Ajustes, armás un archivo con todo para guardarlo donde quieras.",
       "Con el botón de refrescar, arriba, se envía lo que esté pendiente.",
     ],

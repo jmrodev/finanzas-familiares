@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { FileSpreadsheet } from "lucide-react";
 import { restaurarRespaldo } from "../services/datos";
 import { alCambiarNube, getEstadoNube } from "../services/nube";
-import { getEstadoPlanilla } from "../services/planilla";
-import { compartirRespaldo } from "../services/respaldo";
+import { compartirRespaldo, exportarExcel } from "../services/respaldo";
 
 const TEXTO_NUBE = {
   celular:
@@ -13,13 +13,12 @@ const TEXTO_NUBE = {
 
 const RespaldoDatos = () => {
   const [nube, setNube] = useState(getEstadoNube());
-  const planilla = getEstadoPlanilla();
   useEffect(() => alCambiarNube(() => setNube(getEstadoNube())), []);
-  const guardarArchivo = () =>
-    compartirRespaldo().catch((error) => {
+  const compartir = (armar) =>
+    armar().catch((error) => {
       // Cerrar el menú de compartir también llega como error.
       if (!/cancel/i.test(error.message)) {
-        alert("No se pudo guardar el respaldo: " + error.message);
+        alert("No se pudo armar el archivo: " + error.message);
       }
     });
   const restaurar = async (e) => {
@@ -47,19 +46,16 @@ const RespaldoDatos = () => {
           TEXTO_NUBE[nube.modo] ||
           (nube.pendientes > 0
             ? `Faltan subir ${nube.pendientes} registros.`
-            : "Todo está guardado en tu cuenta.")}
+            : nube.familia
+              ? "Todo está guardado en la cuenta familiar."
+              : "Todo está guardado en tu cuenta.")}
       </p>
-      {planilla.conectada && (
-        <p className="nota">
-          Planilla:{" "}
-          {planilla.error ||
-            (planilla.ultimaVez
-              ? `copiada el ${new Date(planilla.ultimaVez).toLocaleString("es-AR")}`
-              : "todavía no se copió")}
-        </p>
-      )}
       <div className="dos-columnas">
-        <button type="button" className="btn" onClick={guardarArchivo}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => compartir(compartirRespaldo)}
+        >
           Guardar respaldo
         </button>
         <label className="btn btn-archivo">
@@ -71,6 +67,13 @@ const RespaldoDatos = () => {
           />
         </label>
       </div>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => compartir(exportarExcel)}
+      >
+        <FileSpreadsheet size={16} /> Exportar a Excel
+      </button>
     </>
   );
 };
