@@ -133,6 +133,7 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
 | `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
 | `src/services/ia.js`                 | Lectura de tickets con Gemini y prueba de la conexión                                                                           |
+| `src/services/borrador.js`           | Retomar un gasto si Android cierra la app con la cámara abierta                                                                 |
 | `src/utils/ticket.js`                | Qué se le pide a la IA y qué se acepta de su respuesta                                                                          |
 | `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
 | `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |

@@ -21,6 +21,7 @@ import {
 import { alCambiarNube, getEstadoNube } from "./services/nube";
 import { programarAvisos } from "./services/avisos";
 import { confirmarConHuella } from "./services/biometria";
+import { escucharFotoRecuperada, tomarBorrador } from "./services/borrador";
 import PanelResumen from "./components/PanelResumen";
 import Prestamos from "./components/Prestamos";
 import Gastos from "./components/Gastos";
@@ -40,6 +41,8 @@ const DURACION_AVISO = 7000;
 
 function App() {
   const [bloqueada, setBloqueada] = useState(true);
+  // Las pantallas se arman recién con el primer desbloqueo.
+  const [abierta, setAbierta] = useState(false);
   const [pestana, setPestana] = useState("inicio");
   const [destino, setDestino] = useState({});
   const [montosOcultos, setMontosOcultos] = useState(true);
@@ -49,7 +52,7 @@ function App() {
   const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
-  // null, {} para un gasto nuevo, o un gasto fijo por anotar.
+  // null, {} para un gasto nuevo, un gasto fijo por anotar o { borrador }.
   const [cargandoGasto, setCargandoGasto] = useState(null);
   // null, o { mes, persona } con lo que se quiere ver (puede ir vacío).
   const [descuentos, setDescuentos] = useState(null);
@@ -106,10 +109,15 @@ function App() {
   const desbloquear = async () => {
     if (await confirmarConHuella("desbloquear Finanzas Familiares")) {
       setBloqueada(false);
+      setAbierta(true);
     }
   };
   useEffect(() => {
     desbloquear();
+    escucharFotoRecuperada();
+    tomarBorrador()
+      .then((borrador) => borrador && setCargandoGasto({ borrador }))
+      .catch((error) => console.warn("Gasto a medio cargar:", error));
     let temporizador = null;
     CapApp.addListener("appStateChange", ({ isActive }) => {
       if (isActive) {
@@ -161,19 +169,20 @@ function App() {
       () => {},
     );
   }, [refreshKey]);
-  if (bloqueada) {
-    return (
-      <div className="bloqueo">
-        <div className="bloqueo-icono">
-          <Lock size={34} />
-        </div>
-        <h1>Finanzas Familiares</h1>
-        <p>La app está bloqueada para proteger tus cuentas.</p>
-        <button className="btn btn-principal" onClick={desbloquear}>
-          <Fingerprint size={20} /> Desbloquear
-        </button>
+  const bloqueo = bloqueada && (
+    <div className="bloqueo">
+      <div className="bloqueo-icono">
+        <Lock size={34} />
       </div>
-    );
+      <h1>Finanzas Familiares</h1>
+      <p>La app está bloqueada para proteger tus cuentas.</p>
+      <button className="btn btn-principal" onClick={desbloquear}>
+        <Fingerprint size={20} /> Desbloquear
+      </button>
+    </div>
+  );
+  if (!abierta) {
+    return bloqueo;
   }
   const sinNube =
     !!nube.error ||
@@ -190,134 +199,144 @@ function App() {
   ]
     .filter(Boolean)
     .join(", ");
+  // Bloqueada, la app queda escondida y no se desarma: al desbloquear sigue lo que
+  // se estaba cargando.
   return (
-    <div className="app">
-      <header className="encabezado">
-        <div>
-          <h1>Finanzas Familiares</h1>
-          <p className={!online || sinNube ? "atencion" : ""}>
-            {sincronizando ? "Sincronizando..." : estado}
-          </p>
-        </div>
-        <button
-          className="btn-icono"
-          onClick={sincronizar}
-          disabled={sincronizando}
-          aria-label="Refrescar y sincronizar"
-        >
-          <RefreshCw size={20} className={sincronizando ? "girando" : ""} />
-        </button>
-        <button
-          className="btn-icono"
-          onClick={bloquear}
-          aria-label="Bloquear la app"
-        >
-          <Lock size={20} />
-        </button>
-        <button
-          className="btn-icono"
-          onClick={() => setMostrarAjustes(true)}
-          aria-label="Ajustes"
-        >
-          <Settings size={20} />
-        </button>
-      </header>
-      {mostrarAjustes && (
-        <AjustesNube
-          onClose={() => setMostrarAjustes(false)}
-          onSaved={() => {
-            actualizarPendientes();
-            refrescar();
-          }}
-        />
-      )}
-      <main>
-        {pestana === "inicio" && (
-          <PanelResumen
-            refreshKey={refreshKey}
-            oculto={montosOcultos}
-            onAlternarPrivacidad={() => setMontosOcultos((previo) => !previo)}
-            onVerPrestamo={(prestamoId) => irA("prestamos", { prestamoId })}
-            onVerPrestamos={(filtro) => irA("prestamos", { filtro })}
-            onAvisosCambiados={refrescar}
-            onAnotarFijo={setCargandoGasto}
-            onDataChanged={refrescar}
-            onVerDescuentos={setDescuentos}
-            onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
-          />
-        )}
-        {pestana === "prestamos" && (
-          <Prestamos
-            destino={destino}
-            refreshKey={refreshKey}
-            onDataChanged={refrescar}
-            onAviso={avisar}
-          />
-        )}
-        {pestana === "ingresos" && (
-          <Ingresos
-            refreshKey={refreshKey}
-            onVerDescuentos={setDescuentos}
-            onDataChanged={refrescar}
-            onAviso={avisar}
-          />
-        )}
-        {pestana === "gastos" && (
-          <Gastos
-            refreshKey={refreshKey}
-            onVerDescuentos={() => setDescuentos({})}
-            onDataChanged={refrescar}
-            onAviso={avisar}
-          />
-        )}
-      </main>
-      {aviso ? (
-        <div className="aviso" role="status">
-          <span>{aviso.texto}</span>
-          {aviso.deshacer && <button onClick={deshacer}>Deshacer</button>}
-        </div>
-      ) : (
-        <button className="boton-gasto" onClick={() => setCargandoGasto({})}>
-          <Plus size={22} /> Gasto
-        </button>
-      )}
-      {cargandoGasto && (
-        <FormularioGasto
-          pendiente={cargandoGasto.fijo && cargandoGasto}
-          onClose={() => setCargandoGasto(null)}
-          onGuardado={(tope) => {
-            setCargandoGasto(null);
-            avisar(["Gasto guardado", tope].filter(Boolean).join(". "));
-            refrescar();
-          }}
-          onOmitido={(deshacer) => {
-            setCargandoGasto(null);
-            avisar("Listo, este mes no se anota", deshacer);
-            refrescar();
-          }}
-        />
-      )}
-      {descuentos && (
-        <ControlDescuentos
-          inicial={descuentos}
-          refreshKey={refreshKey}
-          onDataChanged={refrescar}
-          onClose={() => setDescuentos(null)}
-        />
-      )}
-      <nav className="pestanas">
-        {PESTANAS.map(([clave, nombre, Icono]) => (
+    <>
+      {bloqueo}
+      <div className="app" hidden={bloqueada}>
+        <header className="encabezado">
+          <div>
+            <h1>Finanzas Familiares</h1>
+            <p className={!online || sinNube ? "atencion" : ""}>
+              {sincronizando ? "Sincronizando..." : estado}
+            </p>
+          </div>
           <button
-            key={clave}
-            aria-current={pestana === clave ? "page" : undefined}
-            onClick={() => irA(clave)}
+            className="btn-icono"
+            onClick={sincronizar}
+            disabled={sincronizando}
+            aria-label="Refrescar y sincronizar"
           >
-            <Icono size={22} />
-            {nombre}
+            <RefreshCw size={20} className={sincronizando ? "girando" : ""} />
           </button>
-        ))}
-      </nav>
-    </div>
+          <button
+            className="btn-icono"
+            onClick={bloquear}
+            aria-label="Bloquear la app"
+          >
+            <Lock size={20} />
+          </button>
+          <button
+            className="btn-icono"
+            onClick={() => setMostrarAjustes(true)}
+            aria-label="Ajustes"
+          >
+            <Settings size={20} />
+          </button>
+        </header>
+        {mostrarAjustes && (
+          <AjustesNube
+            onClose={() => setMostrarAjustes(false)}
+            onSaved={() => {
+              actualizarPendientes();
+              refrescar();
+            }}
+          />
+        )}
+        <main>
+          {pestana === "inicio" && (
+            <PanelResumen
+              refreshKey={refreshKey}
+              oculto={montosOcultos}
+              onAlternarPrivacidad={() => setMontosOcultos((previo) => !previo)}
+              onVerPrestamo={(prestamoId) => irA("prestamos", { prestamoId })}
+              onVerPrestamos={(filtro) => irA("prestamos", { filtro })}
+              onAvisosCambiados={refrescar}
+              onAnotarFijo={setCargandoGasto}
+              onDataChanged={refrescar}
+              onVerDescuentos={setDescuentos}
+              onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
+            />
+          )}
+          {pestana === "prestamos" && (
+            <Prestamos
+              destino={destino}
+              refreshKey={refreshKey}
+              onDataChanged={refrescar}
+              onAviso={avisar}
+            />
+          )}
+          {pestana === "ingresos" && (
+            <Ingresos
+              refreshKey={refreshKey}
+              onVerDescuentos={setDescuentos}
+              onDataChanged={refrescar}
+              onAviso={avisar}
+            />
+          )}
+          {pestana === "gastos" && (
+            <Gastos
+              refreshKey={refreshKey}
+              onVerDescuentos={() => setDescuentos({})}
+              onDataChanged={refrescar}
+              onAviso={avisar}
+            />
+          )}
+        </main>
+        {aviso ? (
+          <div className="aviso" role="status">
+            <span>{aviso.texto}</span>
+            {aviso.deshacer && <button onClick={deshacer}>Deshacer</button>}
+          </div>
+        ) : (
+          <button className="boton-gasto" onClick={() => setCargandoGasto({})}>
+            <Plus size={22} /> Gasto
+          </button>
+        )}
+        {cargandoGasto && (
+          <FormularioGasto
+            borrador={cargandoGasto.borrador}
+            gasto={cargandoGasto.borrador?.gasto}
+            pendiente={
+              cargandoGasto.borrador?.pendiente ||
+              (cargandoGasto.fijo && cargandoGasto)
+            }
+            onClose={() => setCargandoGasto(null)}
+            onGuardado={(tope) => {
+              setCargandoGasto(null);
+              avisar(["Gasto guardado", tope].filter(Boolean).join(". "));
+              refrescar();
+            }}
+            onOmitido={(deshacer) => {
+              setCargandoGasto(null);
+              avisar("Listo, este mes no se anota", deshacer);
+              refrescar();
+            }}
+          />
+        )}
+        {descuentos && (
+          <ControlDescuentos
+            inicial={descuentos}
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onClose={() => setDescuentos(null)}
+          />
+        )}
+        <nav className="pestanas">
+          {PESTANAS.map(([clave, nombre, Icono]) => (
+            <button
+              key={clave}
+              aria-current={pestana === clave ? "page" : undefined}
+              onClick={() => irA(clave)}
+            >
+              <Icono size={22} />
+              {nombre}
+            </button>
+          ))}
+        </nav>
+      </div>
+    </>
   );
 }
 

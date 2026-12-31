@@ -6,17 +6,20 @@ import { textoDeError, textoLectura } from "../utils/ticket";
 import { AVISO_IA } from "./ConexionIa";
 
 // Completa un gasto nuevo con la foto del ticket. `sacarFoto` la adjunta al
-// gasto y la devuelve; `onLectura` recibe lo que se pudo leer.
-const LectorTicket = ({ sacarFoto, onLectura }) => {
+// gasto y la devuelve; `onLectura` recibe lo que se pudo leer. `fotoRecuperada`
+// ya está adjunta y falta leerla.
+const LectorTicket = ({ sacarFoto, fotoRecuperada, onLectura }) => {
   // null, "permiso", "elegir" o "leyendo".
   const [paso, setPaso] = useState(null);
   const [mensaje, setMensaje] = useState(null);
   const cancelar = useRef(null);
   useEffect(() => () => cancelar.current?.abort(), []);
-  const leer = async (origen) => {
+  const elegir = async (origen) => {
     setMensaje(null);
     const foto = await sacarFoto(origen);
-    if (!foto) return;
+    if (foto) await leer(foto);
+  };
+  const leer = async (foto) => {
     const control = new AbortController();
     cancelar.current = control;
     setPaso("leyendo");
@@ -36,6 +39,9 @@ const LectorTicket = ({ sacarFoto, onLectura }) => {
     setMensaje(texto);
     setPaso(null);
   };
+  useEffect(() => {
+    if (fotoRecuperada) leer(fotoRecuperada);
+  }, [fotoRecuperada]);
   return (
     <div className="lector">
       {paso === "permiso" ? (
@@ -63,14 +69,14 @@ const LectorTicket = ({ sacarFoto, onLectura }) => {
             <button
               type="button"
               className="btn"
-              onClick={() => leer(CameraSource.Camera)}
+              onClick={() => elegir(CameraSource.Camera)}
             >
               <CameraIcon size={18} /> Sacar foto
             </button>
             <button
               type="button"
               className="btn"
-              onClick={() => leer(CameraSource.Photos)}
+              onClick={() => elegir(CameraSource.Photos)}
             >
               <Images size={18} /> Galería
             </button>
