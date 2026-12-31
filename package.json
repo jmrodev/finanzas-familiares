@@ -22,7 +22,9 @@
     "@capacitor/core": "^7.6.11",
     "@capacitor/share": "^7.0.4",
     "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.2",
     "firebase": "^12.18.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

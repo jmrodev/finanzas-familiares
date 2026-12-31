@@ -30,8 +30,9 @@ Antes de reemplazar la app real:
 
 | Archivo | Qué hace |
 | --- | --- |
-| `src/App.jsx` | Bloqueo, encabezado, pestañas y sincronización cada 15 segundos |
-| `src/components/` | Pantallas: resumen, préstamos, gastos, ingresos, nube y manual |
+| `src/App.jsx` | Bloqueo, encabezado, pestañas, montos ocultos y sincronización cada 15 segundos |
+| `src/components/` | Pantallas: inicio, préstamos, gastos, ingresos, ajustes y manual. `comunes.jsx` y `ListaMovimientos.jsx` son piezas compartidas |
+| `src/index.css` | Colores, tamaños y estilos de todas las pantallas |
 | `src/services/datos.js` | Datos en el celular, cola de envíos y planilla |
 | `src/services/firebase.js` | Respaldo en Firestore |
 | `src/services/googleAuth.js` | Inicio de sesión con Google |
