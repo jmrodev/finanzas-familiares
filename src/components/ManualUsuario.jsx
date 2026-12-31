@@ -39,11 +39,20 @@ const SECCIONES = [
     "Ingresos y gastos",
     [
       "Con el botón Gasto, abajo a la derecha, cargás uno desde cualquier pantalla: monto, categoría y listo.",
-      "En Gastos fijos cargás lo que pagás todos los meses. Cuando se acerca la fecha aparece en Inicio para que lo anotes, y ahí corregís el monto si cambió.",
+      "Con Fijos, en Gastos, cargás lo que pagás todos los meses. Cuando se acerca la fecha aparece en Inicio para que lo anotes, y ahí corregís el monto si cambió.",
       "Con Poner topes, en Inicio, elegís cuánto querés gastar por categoría. Te aviso al llegar al 80% y al pasarte.",
       "Se agrupan por mes y se pueden buscar o filtrar por categoría. Tocá uno para ver el detalle, editarlo o eliminarlo.",
       "Si te equivocás al cobrar, pagar o eliminar, tocá Deshacer en el mensaje que aparece abajo.",
       "A los gastos les podés sumar fotos del ticket desde la cámara o la galería.",
+    ],
+  ],
+  [
+    "Descuentos del sueldo",
+    [
+      "Si comprás en un comercio que te lo descuenta del sueldo, cargá el gasto con el medio de pago Descuento de sueldo, el comercio y las cuotas.",
+      "No resta del dinero disponible. Al cobrar, cargá lo que te depositaron, que ya viene con los descuentos.",
+      "En Gastos, con Descuentos, controlás el resumen: tildá cada crédito que figure, corregí el monto si vino otro y agregá los que falten.",
+      "Lo que no vino pasa al mes siguiente. Con el total del resumen, la app te dice si coincide.",
     ],
   ],
   [

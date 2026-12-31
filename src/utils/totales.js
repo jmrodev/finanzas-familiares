@@ -1,4 +1,5 @@
 import { monedaDe, montoHoy } from "./moneda.js";
+import { esDescuento } from "./descuentos.js";
 import { esPrestamoDado, ingresosReales, saldoDe } from "./prestamo.js";
 
 // Lo prestado en dólares va aparte: no se suma con los pesos.
@@ -21,6 +22,10 @@ export const calcularTotales = (prestamos, gastos, ingresos, uvaHoy) => {
     }
   });
   gastos.forEach((gasto) => {
+    // Viene restado del sueldo que se deposita: restarlo acá sería dos veces.
+    if (esDescuento(gasto)) {
+      return;
+    }
     const medio = String(
       gasto["Medio de Pago"] || gasto.MedioPago || gasto.medioPago || "",
     ).toLowerCase();

@@ -96,6 +96,7 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/movimientos.js`        | Cobrar, pagar y saldar, con la forma de deshacerlo                                                                              |
 | `src/services/avisos.js`             | Notificaciones de cuotas y gastos fijos                                                                                         |
 | `src/services/planes.js`             | Gastos fijos y topes por categoría, que se guardan en la lista `Config`                                                         |
+| `src/utils/descuentos.js`            | Compras que se descuentan del sueldo: cuotas y control contra el resumen. `src/services/descuentos.js` guarda los cambios       |
 | `src/services/cotizaciones.js`       | Dólar blue (dolarapi.com) y UVA (argentinadatos.com). Solo se piden si hay un préstamo que los usa                              |
 | `src/utils/moneda.js`                | Préstamos en pesos, en dólares (`Moneda: "USD"`) o ajustados por inflación (`Ajuste: "UVA"`)                                    |
 | `src/services/nube.js`               | Sincronización con Firestore                                                                                                    |
@@ -125,5 +126,5 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 
 ## Pruebas
 
-- `npm test`: cuotas, unión de datos, respaldo, Excel, monedas, gastos fijos y topes.
+- `npm test`: cuotas, unión de datos, respaldo, Excel, monedas, gastos fijos, topes y descuentos del sueldo.
 - `npm run test:nube`: sincronización, cuenta familiar y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.
