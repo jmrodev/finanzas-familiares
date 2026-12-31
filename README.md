@@ -14,7 +14,20 @@ Hace falta Node 22 o más nuevo.
 
 Ojo: con `VITE_SCRIPT_URL` cargada, lo que se registre también en pruebas se envía a la planilla real.
 
-## Generar el APK
+## APK automático
+
+Cada cambio que entra a `main` genera la app y la publica en [Releases](https://github.com/jmrodev/finanzas-familiares/releases/latest), con un número de versión más alto y siempre la misma firma: se instala encima de la anterior, sin desinstalar. En los pull requests solo se comprueba que compile y pasen las pruebas.
+
+Necesita dos secretos en *Settings > Secrets and variables > Actions*. Con `gh`, desde la carpeta donde estén los archivos:
+
+```
+gh secret set CLAVES_ENV --repo jmrodev/finanzas-familiares < claves.env.txt
+base64 -w0 firma-debug.keystore | gh secret set FIRMA_BASE64 --repo jmrodev/finanzas-familiares
+```
+
+Guardar una copia de `firma-debug.keystore` fuera del repo: si se pierde, no se puede volver a actualizar sin desinstalar.
+
+## Generar el APK a mano
 
 Hace falta el SDK de Android (viene con Android Studio) y `ANDROID_HOME` configurada.
 
