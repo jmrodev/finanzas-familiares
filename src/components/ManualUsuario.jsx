@@ -43,6 +43,8 @@ const SECCIONES = [
       "Con Poner topes, en Inicio, elegís cuánto querés gastar por categoría. Te aviso al llegar al 80% y al pasarte.",
       "Se agrupan por mes y se pueden buscar o filtrar por categoría. Tocá uno para ver el detalle, editarlo o eliminarlo.",
       "Si te equivocás al cobrar, pagar o eliminar, tocá Deshacer en el mensaje que aparece abajo.",
+      "Con Completar con foto, en un gasto nuevo, la IA de Google lee el ticket y completa monto, comercio, fecha y categoría. Revisalos antes de guardar.",
+      "La IA necesita internet y tu cuenta de Google. Se activa, se prueba y se desactiva en Ajustes.",
       "A los gastos les podés sumar fotos del ticket desde la cámara o la galería.",
     ],
   ],

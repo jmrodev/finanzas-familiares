@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { Camera as CameraIcon, Images, X } from "lucide-react";
 import {
@@ -23,6 +23,7 @@ import {
 } from "../utils/descuentos";
 import { Campo, Hoja } from "./comunes";
 import CampoMonto from "./CampoMonto";
+import LectorTicket from "./LectorTicket";
 import CamposDescuento from "./CamposDescuento";
 import {
   CATEGORIAS,
@@ -83,7 +84,23 @@ const FormularioGasto = ({
   const descontadas = cuotasActuales.filter(estaDescontada);
   const enCuotas = esDescuento && parseInt(form.cuotas, 10) > 1;
   const cambiar = (cambios) => setForm((previo) => ({ ...previo, ...cambios }));
-  const handleChange = (e) => cambiar({ [e.target.name]: e.target.value });
+  // Lo que la persona escribió o eligió: la foto del ticket no lo pisa.
+  const aMano = useRef(new Set());
+  const cambiarAMano = (cambios) => {
+    Object.keys(cambios).forEach((campo) => aMano.current.add(campo));
+    cambiar(cambios);
+  };
+  const handleChange = (e) => cambiarAMano({ [e.target.name]: e.target.value });
+  const completar = (lectura) => {
+    cambiar(
+      Object.fromEntries(
+        Object.entries(lectura).filter(
+          ([campo, valor]) => valor && !aMano.current.has(campo),
+        ),
+      ),
+    );
+    setMostrarTodo(true);
+  };
   // Propone el medio de pago y la persona del último gasto cargado a mano.
   useEffect(() => {
     if (previo) {
@@ -114,13 +131,13 @@ const FormularioGasto = ({
         source,
       });
       if (foto?.base64String) {
+        const imagen = `data:image/jpeg;base64,${foto.base64String}`;
         setForm((previo) => ({
           ...previo,
-          fotosTicket: [
-            ...previo.fotosTicket,
-            `data:image/jpeg;base64,${foto.base64String}`,
-          ],
+          fotosTicket: [...previo.fotosTicket, imagen],
         }));
+        setMostrarTodo(true);
+        return imagen;
       }
     } catch (error) {
       console.warn("Foto cancelada o error:", error);
@@ -250,13 +267,16 @@ const FormularioGasto = ({
       onClose={onClose}
     >
       <form className="formulario" onSubmit={guardar} noValidate>
+        {!previo && (
+          <LectorTicket sacarFoto={agregarFoto} onLectura={completar} />
+        )}
         <Campo etiqueta="Monto ($)">
           <CampoMonto
             name="monto"
             className="campo-monto"
             placeholder="0"
             valor={form.monto}
-            onChange={(monto) => cambiar({ monto })}
+            onChange={(monto) => cambiarAMano({ monto })}
             autoFocus={!gasto}
           />
         </Campo>
@@ -270,7 +290,7 @@ const FormularioGasto = ({
                   type="button"
                   key={valor}
                   aria-pressed={form.categoria === valor}
-                  onClick={() => cambiar({ categoria: valor })}
+                  onClick={() => cambiarAMano({ categoria: valor })}
                 >
                   <Icono size={20} />
                   {nombreDeCategoria(valor)}

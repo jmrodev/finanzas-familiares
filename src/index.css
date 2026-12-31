@@ -888,6 +888,18 @@ small.pagada svg {
   line-height: 1.2;
   border-radius: var(--radius-sm);
 }
+.lector {
+  display: grid;
+  gap: 8px;
+}
+.lector-mensaje,
+.prueba-fallo {
+  font-size: 14px;
+  color: var(--pronto);
+}
+.ajuste details p {
+  overflow-wrap: anywhere;
+}
 .datos-previos {
   display: flex;
   flex-direction: column;
