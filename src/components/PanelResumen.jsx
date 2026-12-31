@@ -1,10 +1,24 @@
 import { useEffect, useState } from "react";
-import { CreditCard, Eye, EyeOff, HandCoins, Plus } from "lucide-react";
+import {
+  CreditCard,
+  Eye,
+  EyeOff,
+  HandCoins,
+  Plus,
+  ReceiptText,
+} from "lucide-react";
 import { leerRegistros } from "../services/datos";
+import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { formatearMonto, partesDeFecha } from "../utils/formato";
 import { fijosPorAnotar, nombreDeFijo } from "../utils/fijos";
 import { calcularTotales } from "../utils/totales";
+import {
+  elegirPersona,
+  filasDelMes,
+  proximoMes,
+  resultadoDelControl,
+} from "../utils/descuentos";
 import { formatearDe, formatearEn } from "../utils/moneda";
 import {
   cuotasPorVencer,
@@ -29,6 +43,7 @@ const PanelResumen = ({
   onNuevoPrestamo,
   onAnotarFijo,
   onDataChanged,
+  onVerDescuentos,
 }) => {
   const [datos, setDatos] = useState(null);
   const [verTodos, setVerTodos] = useState(false);
@@ -85,6 +100,14 @@ const PanelResumen = ({
   const cercanas = porVencer.filter((c) => c.dias <= DIAS_A_LA_VISTA);
   const visibles = verTodos ? cercanas : cercanas.slice(0, FILAS_A_LA_VISTA);
   const siguiente = porVencer[0];
+  const persona = elegirPersona(gastos, quienSoy("Juan"));
+  const mesDescuentos = proximoMes(gastos, persona);
+  const descuentos = mesDescuentos
+    ? filasDelMes(gastos, persona, mesDescuentos).filter(
+        (fila) => fila.estado !== "no-vino",
+      )
+    : [];
+  const comercios = [...new Set(descuentos.map((f) => f.gasto.Detalle))];
   return (
     <div className="inicio">
       <section className="disponible">
@@ -233,6 +256,27 @@ const PanelResumen = ({
         </div>
         <span className="monto">{mostrar(totales.tarjeta)}</span>
       </section>
+
+      {descuentos.length > 0 && (
+        <button
+          className="tarjeta"
+          onClick={() => onVerDescuentos({ mes: mesDescuentos, persona })}
+        >
+          <ReceiptText size={22} />
+          <div>
+            <strong>Se descuenta del próximo sueldo</strong>
+            <small>
+              {partesDeFecha(`${mesDescuentos}-01`).titulo}:{" "}
+              {comercios.slice(0, 2).join(", ")}
+              {comercios.length > 2 && ` y ${comercios.length - 2} más`}. Tocá
+              para controlar
+            </small>
+          </div>
+          <span className="monto">
+            {mostrar(resultadoDelControl(descuentos).esperado)}
+          </span>
+        </button>
+      )}
 
       <ResumenMes
         gastos={gastos}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Receipt, Repeat, X } from "lucide-react";
+import { Receipt, ReceiptText, Repeat, X } from "lucide-react";
 import {
   leerRegistros,
   actualizarGasto,
@@ -14,7 +14,7 @@ import FormularioGasto, { fotosDe } from "./FormularioGasto";
 import GastosFijos from "./GastosFijos";
 import ListaMovimientos from "./ListaMovimientos";
 
-const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
+const Gastos = ({ refreshKey, onDataChanged, onAviso, onVerDescuentos }) => {
   const [gastos, setGastos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [gastoEditando, setGastoEditando] = useState(null);
@@ -66,8 +66,11 @@ const Gastos = ({ refreshKey, onDataChanged, onAviso }) => {
     <div>
       <div className="titulo-pantalla">
         <h2>Gastos</h2>
+        <button className="btn" onClick={onVerDescuentos}>
+          <ReceiptText size={16} /> Descuentos
+        </button>
         <button className="btn" onClick={() => setMostrarFijos(true)}>
-          <Repeat size={16} /> Gastos fijos
+          <Repeat size={16} /> Fijos
         </button>
       </div>
 

@@ -12,9 +12,19 @@ import { guardarFijo, omitirFijo } from "../services/planes";
 import { formatearFecha, hoyTexto } from "../utils/fecha";
 import { deFijo, nombreDeFijo } from "../utils/fijos";
 import { avisoDeTope } from "../utils/topes";
+import {
+  DESCUENTO,
+  armarCuotas,
+  cuotasDe,
+  estaDescontada,
+  mesSiguiente,
+  primerPendiente,
+  sumarCuotas,
+} from "../utils/descuentos";
 import { Campo, Hoja } from "./comunes";
 import CampoMonto from "./CampoMonto";
 import LectorTicket from "./LectorTicket";
+import CamposDescuento from "./CamposDescuento";
 import {
   CATEGORIAS,
   MEDIOS,
@@ -56,6 +66,7 @@ const FormularioGasto = ({
   const [repetir, setRepetir] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mostrarTodo, setMostrarTodo] = useState(!!gasto);
+  const cuotasActuales = gasto ? cuotasDe(gasto) : [];
   const [form, setForm] = useState({
     fecha: gasto?.Fecha || hoyTexto(),
     categoria: previo ? previo.Categoría || previo.Categoria || "Gasto" : "",
@@ -64,7 +75,14 @@ const FormularioGasto = ({
     pagadoPor: previo ? quienDe(previo) : quienSoy("Juan"),
     medioPago: previo ? medioDe(previo) : "Transferencia",
     fotosTicket: gasto ? fotosDe(gasto) : [],
+    cuotas: String(cuotasActuales.length || 1),
+    // Vacío: el mes siguiente al de la compra.
+    primerMes: pendiente?.mes || primerPendiente(cuotasActuales)?.mes || "",
   });
+  const esDescuento = form.medioPago === DESCUENTO;
+  const primerMes = form.primerMes || mesSiguiente(form.fecha);
+  const descontadas = cuotasActuales.filter(estaDescontada);
+  const enCuotas = esDescuento && parseInt(form.cuotas, 10) > 1;
   const cambiar = (cambios) => setForm((previo) => ({ ...previo, ...cambios }));
   // Lo que la persona escribió o eligió: la foto del ticket no lo pisa.
   const aMano = useRef(new Set());
@@ -90,8 +108,11 @@ const FormularioGasto = ({
     }
     leerRegistros("Gastos")
       .then((gastos) => {
-        const ultimo = gastos.find((g) =>
-          CATEGORIAS.some(([valor]) => valor === g.Categoría),
+        const ultimo = gastos.find(
+          (g) =>
+            CATEGORIAS.some(([valor]) => valor === g.Categoría) &&
+            // Lleva cuotas y mes: se elige a mano cada vez.
+            medioDe(g) !== DESCUENTO,
         );
         if (ultimo) {
           cambiar({ medioPago: medioDe(ultimo), pagadoPor: quienDe(ultimo) });
@@ -134,7 +155,21 @@ const FormularioGasto = ({
     if (!form.categoria) {
       return alert("Elegí una categoría");
     }
-    if (repetir && !form.detalle.trim()) {
+    if (esDescuento) {
+      const cantidad = Number(form.cuotas);
+      if (!form.detalle.trim()) {
+        setMostrarTodo(true);
+        return alert("Poné el comercio, para encontrarlo en el resumen");
+      }
+      if (!(Number.isInteger(cantidad) && cantidad >= 1 && cantidad <= 60)) {
+        return alert("Las cuotas van de 1 a 60");
+      }
+      if (parseFloat(form.monto) < sumarCuotas(descontadas)) {
+        return alert("El monto es menor a lo que ya te descontaron");
+      }
+    }
+    const seRepite = repetir && !enCuotas;
+    if (seRepite && !form.detalle.trim()) {
       return alert("Poné un detalle, para reconocerlo cada mes");
     }
     setGuardando(true);
@@ -144,6 +179,18 @@ const FormularioGasto = ({
         cantidadFotos > 0
           ? `📸 ${cantidadFotos} ${cantidadFotos === 1 ? "foto adjunta" : "partes adjuntas"}`
           : "-";
+      // Si dejó de ser un descuento, se quitan las cuotas.
+      const descuentos = esDescuento
+        ? {
+            Descuentos: armarCuotas(cuotasActuales, {
+              monto: form.monto,
+              cantidad: Number(form.cuotas),
+              primerMes,
+            }),
+          }
+        : cuotasActuales.length > 0
+          ? { Descuentos: null }
+          : {};
       if (gasto) {
         await actualizarGasto(gasto.ID, {
           Fecha: form.fecha,
@@ -154,6 +201,7 @@ const FormularioGasto = ({
           "Medio de Pago": form.medioPago,
           Ticket: textoTicket,
           ticketFotos: form.fotosTicket,
+          ...descuentos,
         });
       } else {
         let origen = {};
@@ -163,8 +211,8 @@ const FormularioGasto = ({
           if (String(form.monto) !== String(fijo.Monto)) {
             await guardarFijo({ ...fijo, Monto: String(form.monto) });
           }
-        } else if (repetir) {
-          const mes = form.fecha.slice(0, 7);
+        } else if (seRepite) {
+          const mes = esDescuento ? primerMes : form.fecha.slice(0, 7);
           const id = await guardarFijo({
             Detalle: form.detalle.trim(),
             Categoría: form.categoria,
@@ -188,7 +236,7 @@ const FormularioGasto = ({
             textoTicket,
           ],
           form.fotosTicket,
-          origen,
+          { ...origen, ...descuentos },
         );
       }
       const { categoria, fecha } = form;
@@ -266,11 +314,13 @@ const FormularioGasto = ({
         )}
         {mostrarTodo && (
           <>
-            <Campo etiqueta="Detalle (opcional)">
+            <Campo etiqueta={esDescuento ? "Comercio" : "Detalle (opcional)"}>
               <input
                 type="text"
                 name="detalle"
-                placeholder="Ej: Compra de la semana"
+                placeholder={
+                  esDescuento ? "Ej: Casa Pérez" : "Ej: Compra de la semana"
+                }
                 value={form.detalle}
                 onChange={handleChange}
               />
@@ -291,6 +341,15 @@ const FormularioGasto = ({
                 ))}
               </select>
             </Campo>
+            {esDescuento && (
+              <CamposDescuento
+                monto={form.monto}
+                cuotas={form.cuotas}
+                primerMes={primerMes}
+                descontadas={descontadas.length}
+                onCambio={cambiar}
+              />
+            )}
             <div className="dos-columnas">
               <Campo etiqueta="Fecha">
                 <input
@@ -300,7 +359,7 @@ const FormularioGasto = ({
                   onChange={handleChange}
                 />
               </Campo>
-              <Campo etiqueta="Quién pagó">
+              <Campo etiqueta={esDescuento ? "Sueldo de" : "Quién pagó"}>
                 <input
                   type="text"
                   name="pagadoPor"
@@ -350,7 +409,7 @@ const FormularioGasto = ({
             </div>
           </>
         )}
-        {mostrarTodo && !previo && (
+        {mostrarTodo && !previo && !enCuotas && (
           <label className="casilla">
             <input
               type="checkbox"

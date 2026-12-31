@@ -1082,3 +1082,83 @@ small.pagada svg {
   user-select: all;
   -webkit-user-select: text;
 }
+
+/* Descuentos del sueldo */
+button.tarjeta {
+  width: 100%;
+  text-align: left;
+}
+.control-mes {
+  margin: 0;
+}
+.control-mes h3 {
+  flex: 1;
+  text-align: center;
+}
+.control-resultado {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  padding: 14px;
+  background: var(--bg-app);
+  border-radius: var(--radius-sm);
+}
+.control-resultado div {
+  display: flex;
+  flex-direction: column;
+}
+.control-resultado span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.control-resultado strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.control-resultado p {
+  grid-column: 1 / -1;
+  font-size: 14px;
+}
+.control-resultado .bien {
+  color: var(--entra);
+}
+.control-resultado .atencion {
+  color: var(--pronto);
+}
+/* No achicar la lista: si no entra, se desplaza el panel. */
+.control-lista {
+  flex-shrink: 0;
+  background: var(--bg-app);
+}
+.control-fila {
+  display: flex;
+}
+.control-tilde {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 52px;
+}
+.control-tilde span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #64748b;
+  border-radius: var(--radius-sm);
+}
+.control-tilde[aria-checked="true"] span {
+  color: #052e16;
+  background: var(--entra);
+  border-color: var(--entra);
+}
+.control-tilde + .fila {
+  padding-left: 0;
+}
+.control-no-vino .monto {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.control-acciones {
+  padding: 4px 14px 14px;
+}

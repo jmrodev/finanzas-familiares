@@ -19,12 +19,15 @@ import { quienSoy } from "../services/nube";
 import { confirmarConHuella } from "../services/biometria";
 import { hoyTexto } from "../utils/fecha";
 import { ingresosReales } from "../utils/prestamo";
+import { elegirPersona, esDescuento, filasDelMes } from "../utils/descuentos";
 import { Campo, Hoja, Vacio } from "./comunes";
 import CampoMonto from "./CampoMonto";
 import ListaMovimientos from "./ListaMovimientos";
 
+const SUELDO = "Sueldo / Salario";
+
 const CATEGORIAS = [
-  ["Sueldo / Salario", "Sueldo"],
+  [SUELDO, "Sueldo"],
   ["Trabajo Temporal / Changas", "Changa o trabajo extra"],
   ["Venta / Comercio", "Venta o negocio"],
   ["Jubilación / Pensión", "Jubilación o pensión"],
@@ -46,7 +49,8 @@ const ICONOS = [
   ["Préstamo", HandCoins],
 ];
 
-const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
+const Ingresos = ({ refreshKey, onDataChanged, onAviso, onVerDescuentos }) => {
+  const [gastos, setGastos] = useState([]);
   const [ingresos, setIngresos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -62,11 +66,13 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
   });
   const cargarIngresos = async () => {
     try {
-      const [datos, prestamos] = await Promise.all([
+      const [datos, prestamos, gastosLeidos] = await Promise.all([
         leerRegistros("Ingresos"),
         leerRegistros("Prestamos"),
+        leerRegistros("Gastos"),
       ]);
       setIngresos(ingresosReales(datos, prestamos));
+      setGastos(gastosLeidos);
     } catch (ae) {
       console.error(ae);
     } finally {
@@ -158,6 +164,21 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
       setMostrarFormulario(false);
       onAviso(ingresoEditando ? "Cambios guardados" : "Ingreso guardado");
       onDataChanged();
+      if (!ingresoEditando && form.categoria === SUELDO) {
+        const mes = form.fecha.slice(0, 7);
+        const persona = elegirPersona(
+          gastos,
+          form.recibidoPor,
+          quienSoy("Juan"),
+        );
+        if (
+          filasDelMes(gastos, persona, mes).some(
+            (fila) => fila.estado === "pendiente",
+          )
+        ) {
+          onVerDescuentos({ mes, persona });
+        }
+      }
     } catch (xe) {
       alert("Error: " + xe.message);
     } finally {
@@ -201,7 +222,14 @@ const Ingresos = ({ refreshKey, onDataChanged, onAviso }) => {
           onClose={() => setMostrarFormulario(false)}
         >
           <form className="formulario" onSubmit={guardar}>
-            <Campo etiqueta="Monto ($)">
+            <Campo
+              etiqueta="Monto ($)"
+              ayuda={
+                form.categoria === SUELDO &&
+                gastos.some(esDescuento) &&
+                "Poné lo que te depositaron, con los descuentos ya restados."
+              }
+            >
               <CampoMonto
                 name="monto"
                 className="campo-monto"

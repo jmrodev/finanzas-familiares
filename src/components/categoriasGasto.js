@@ -8,6 +8,7 @@ import {
   Receipt,
   ShoppingCart,
 } from "lucide-react";
+import { DESCUENTO } from "../utils/descuentos";
 
 // Valor guardado (el mismo de siempre) y texto corto.
 export const CATEGORIAS = [
@@ -24,6 +25,7 @@ export const MEDIOS = [
   ["Tarjeta Débito", "Tarjeta de débito"],
   ["Tarjeta Crédito", "Tarjeta de crédito"],
   ["Efectivo", "Efectivo"],
+  [DESCUENTO, "Descuento de sueldo"],
 ];
 
 const ICONOS = [
