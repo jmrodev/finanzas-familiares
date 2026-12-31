@@ -1,0 +1,91 @@
+name: APK
+
+# Con cada cambio que entra a main se compila la app, siempre con la misma firma,
+# y se publica en Releases. En los pull requests solo se comprueba que compile.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+  # SHA-1 de la firma de la app. Con otra, el celular no deja actualizar.
+  FIRMA_APP: 253b4339c7462f4ea19df66149fefdaa44c30b1a
+  FIRMA_KEYSTORE: ${{ github.workspace }}/firma.keystore
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      PUBLICAR: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Poner las claves y la firma
+        if: env.PUBLICAR == 'true'
+        env:
+          CLAVES_ENV: ${{ secrets.CLAVES_ENV }}
+          FIRMA_BASE64: ${{ secrets.FIRMA_BASE64 }}
+        run: |
+          if [ -z "$CLAVES_ENV" ] || [ -z "$FIRMA_BASE64" ]; then
+            echo "::error::Faltan los secretos CLAVES_ENV y FIRMA_BASE64. Los pasos están en el README."
+            exit 1
+          fi
+          printf '%s\n' "$CLAVES_ENV" > .env
+          printf '%s' "$FIRMA_BASE64" | base64 -d > "$FIRMA_KEYSTORE"
+      - name: Crear una firma de descarte
+        if: env.PUBLICAR != 'true'
+        run: keytool -genkeypair -keystore "$FIRMA_KEYSTORE" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname "CN=Prueba"
+      - name: Leer la firma
+        run: |
+          sha1=$(keytool -list -v -keystore "$FIRMA_KEYSTORE" -storepass android -alias androiddebugkey | sed -n 's/.*SHA1: //p' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$PUBLICAR" = true ] && [ "$sha1" != "$FIRMA_APP" ]; then
+            echo "::error::El secreto FIRMA_BASE64 no tiene la firma de la app."
+            exit 1
+          fi
+          echo "FIRMA_SHA1=$sha1" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Compilar
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon -PversionCode=${{ github.run_number }} -PversionName="$VERSION"
+
+      - name: Comprobar la firma
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk > firma.txt
+          grep digest firma.txt
+          grep -q "SHA-1 digest: $FIRMA_SHA1" firma.txt || { echo "::error::El APK quedó con otra firma."; exit 1; }
+
+      - name: Publicar
+        if: env.PUBLICAR == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "FinanzasFamiliares-$VERSION.apk"
+          gh release create "v$VERSION" "FinanzasFamiliares-$VERSION.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Versión $VERSION" --generate-notes
