@@ -55,6 +55,30 @@ Antes de reemplazar la app real:
 
 **Antes de usarla hay que publicar `firestore.rules`** en Firebase, en Firestore Database > Reglas. Sin eso, Firebase rechaza crear la familia.
 
+## Leer tickets con IA
+
+En un gasto nuevo, "Completar con foto" manda la foto del ticket a Gemini, por Firebase AI Logic, y completa monto, comercio, fecha y categoría. Nada se guarda hasta tocar "Guardar gasto". Cada persona la activa, la prueba y la desactiva en Ajustes.
+
+- Se manda solo la imagen, sin la ubicación ni los demás datos escondidos del archivo, y un pedido fijo (`PEDIDO`, en `src/utils/ticket.js`).
+- En el plan gratis, Google puede usar las fotos para mejorar sus productos y puede verlas una persona. Con el plan pago, no las usa para eso. [Condiciones](https://ai.google.dev/gemini-api/terms): el servicio es para mayores de 18.
+- Los modelos están en `MODELOS`, en `src/services/ia.js`. Antes de cambiarlos, mirar [cuáles siguen vigentes](https://firebase.google.com/docs/ai-logic/models).
+- No hay ninguna clave de Gemini en la app. Firebase acepta el pedido solo si App Check comprueba, con Play Integrity, que sale de esta app, con su firma y en un celular certificado. No anda en el navegador, en la versión de prueba ni en celulares rooteados.
+
+Para activarla en Firebase, una sola vez:
+
+1. En [AI Logic](https://console.firebase.google.com/project/finanzasfamiliares-5e1ac/ailogic/), tocar "Get started" y elegir **Gemini Developer API**. No hace falta plan pago.
+2. Habilitar [Play Integrity API](https://console.cloud.google.com/marketplace/product/google/playintegrity.googleapis.com?project=finanzasfamiliares-5e1ac) en Google Cloud.
+3. En [App Check > Apps](https://console.firebase.google.com/project/finanzasfamiliares-5e1ac/appcheck/apps), registrar la app de Android con Play Integrity y esta huella SHA-256:
+
+   `1A:E2:81:A7:77:57:AE:28:F9:CE:E2:09:83:1A:84:43:49:8C:69:B8:0F:DC:1C:F8:A7:BC:AC:E6:17:10:0B:07`
+
+   Como la app no está en Google Play, en la configuración avanzada `PLAY_RECOGNIZED` y `LICENSED` van como no requeridos, y la integridad del dispositivo en "Device integrity".
+
+4. En la app, Ajustes > Leer tickets con IA > Probar conexión.
+5. Opcional, cuando ya funcione: en AI Logic > Settings, activar "Authenticated-users mode", para que solo entren cuentas con sesión iniciada.
+
+**No exigir App Check para Firestore ni Authentication:** la sincronización no manda ese comprobante y dejaría de andar.
+
 ## Cómo se unen los datos
 
 Si un registro tiene dos versiones, queda la del último cambio y la otra se guarda en `descartados`, dentro del archivo de respaldo. Lo que falta en Firebase no se borra del celular: se vuelve a subir. Los borrados se guardan marcados con `_borrado`.
@@ -105,6 +129,8 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 | `src/services/almacen.js`            | Fotos y respaldos internos, en IndexedDB                                                                                        |
 | `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
 | `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
+| `src/services/ia.js`                 | Lectura de tickets con Gemini y prueba de la conexión                                                                           |
+| `src/utils/ticket.js`                | Qué se le pide a la IA y qué se acepta de su respuesta                                                                          |
 | `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
 | `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |
 
@@ -125,5 +151,5 @@ En la app original **no toques "Conectar con Google"** hasta terminar el paso 1:
 
 ## Pruebas
 
-- `npm test`: cuotas, unión de datos, respaldo, Excel, monedas, gastos fijos y topes.
+- `npm test`: cuotas, unión de datos, respaldo, Excel, monedas, gastos fijos, topes y lectura de tickets.
 - `npm run test:nube`: sincronización, cuenta familiar y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.

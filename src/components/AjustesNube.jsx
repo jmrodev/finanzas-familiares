@@ -9,6 +9,7 @@ import {
 } from "../services/googleAuth";
 import { Hoja } from "./comunes";
 import { AjusteAvisos } from "./PreguntaAvisos";
+import ConexionIa from "./ConexionIa";
 import CuentaFamiliar from "./CuentaFamiliar";
 import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
@@ -103,6 +104,8 @@ const AjustesNube = ({ onClose, onSaved }) => {
         </section>
 
         <CuentaFamiliar />
+
+        <ConexionIa />
 
         <AjusteAvisos onCambio={() => onSaved?.()} />
 
