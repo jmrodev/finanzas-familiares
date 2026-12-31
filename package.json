@@ -7,10 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "apk": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
     "apk:prueba": "vite build --mode prueba && cap sync android && cd android && ./gradlew assemblePrueba",
-    "android": "vite build && cap sync android && cap open android"
+    "android": "vite build && cap sync android && cap open android",
+    "test:nube": "npx -y firebase-tools@14 emulators:exec --only firestore --project demo-ff \"node --test test/nube/nube.test.js\""
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^9.1.2",
@@ -20,15 +21,20 @@
     "@capacitor/browser": "^7.0.5",
     "@capacitor/camera": "^7.0.5",
     "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/local-notifications": "^7.0.7",
     "@capacitor/share": "^7.0.4",
     "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.2",
     "firebase": "^12.18.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@vitejs/plugin-react": "^5.2.0",
+    "fake-indexeddb": "^6.2.9",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
   }

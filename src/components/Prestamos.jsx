@@ -1,56 +1,111 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  BookUser,
+  Check,
+  CheckCheck,
+  Download,
+  HandCoins,
+  MessageCircle,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Smartphone,
+  Trash2,
+} from "lucide-react";
 import { Contacts } from "@capacitor-community/contacts";
 import {
   leerRegistros,
   agregarRegistro,
-  pagarCuota,
   actualizarPrestamo,
   eliminarPrestamo,
 } from "../services/datos";
+import { registrarCuota, saldarPrestamo } from "../services/movimientos";
 import { confirmarConHuella } from "../services/biometria";
 import {
   generarCodigoPrestamo,
   leerCodigoPrestamo,
   importarPrestamo,
+  camposDeMoneda,
 } from "../services/prestamoCompartido";
 import {
   cuotasAlEditar,
   generarCuotas,
   vencimientoEnUnMes,
 } from "../utils/cuotas";
-import { formatearFecha } from "../utils/fecha";
-import { labelStyle, inputStyle } from "./estilosFormulario";
+import { nuevoId } from "../utils/fusion";
+import {
+  formatearDe,
+  formatearEn,
+  monedaDe,
+  textoAjuste,
+} from "../utils/moneda";
+import { getDolar, getUva } from "../services/cotizaciones";
+import { formatearFecha, hoyTexto } from "../utils/fecha";
+import { formatearMonto } from "../utils/formato";
+import {
+  cuotasGuardadas,
+  esPrestamoDado,
+  montoDe,
+  observacionesDe,
+  origenDe,
+  personaDe,
+  saldoDe,
+} from "../utils/prestamo";
+import { diasHasta, textoVencimiento, urgencia } from "../utils/vencimientos";
+import { coincide } from "../utils/busqueda";
+import { Buscador, Campo, Hoja, Opciones, Vacio } from "./comunes";
+import CobroPrestamo from "./CobroPrestamo";
+import useUva from "./useUva";
 
-const Prestamos = ({ onDataChanged }) => {
+const AYUDA_MONEDA = {
+  ARS: "Se devuelve lo mismo que se prestó.",
+  UVA: "Cada cuota sube igual que la inflación (según la UVA del Banco Central). No es un interés, y al cobrar podés cambiar el monto.",
+  USD: "Las cuotas quedan en dólares. Se pueden pagar en dólares o en pesos.",
+};
+
+const FORM_VACIO = () => ({
+  tipo: "Dado (Presté)",
+  origenDinero: "Efectivo",
+  moneda: "ARS",
+  uvaInicial: "",
+  entrega: "USD",
+  cotizacion: "",
+  familiar: "",
+  telefono: "",
+  monto: "",
+  saldo: "",
+  cantidadCuotas: "1",
+  frecuencia: "Mensual",
+  fechaPrimerVencimiento: vencimientoEnUnMes(),
+  fechaRegistro: hoyTexto(),
+  estado: "Pendiente",
+  observaciones: "",
+});
+
+const Prestamos = ({ destino = {}, refreshKey, onDataChanged, onAviso }) => {
   const [prestamos, setPrestamos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
-  const [mostrarFormulario, setMostrarFormulario] = useState(false);
+  const [mostrarFormulario, setMostrarFormulario] = useState(!!destino.nuevo);
   const [paso, setPaso] = useState(1);
   const [mostrarImportar, setMostrarImportar] = useState(false);
   const [codigoImportar, setCodigoImportar] = useState("");
   const [nombreImportar, setNombreImportar] = useState("");
   const [prestamoImportado, setPrestamoImportado] = useState(null);
   const [prestamoEditando, setPrestamoEditando] = useState(null);
-  const [expandidoId, setExpandidoId] = useState(null);
-  const [form, setForm] = useState({
-    tipo: "Dado (Presté)",
-    origenDinero: "Efectivo",
-    familiar: "",
-    telefono: "",
-    monto: "",
-    saldo: "",
-    cantidadCuotas: "1",
-    frecuencia: "Mensual",
-    fechaPrimerVencimiento: vencimientoEnUnMes(),
-    fechaRegistro: new Date().toISOString().split("T")[0],
-    estado: "Pendiente",
-    observaciones: "",
-  });
+  const [expandidoId, setExpandidoId] = useState(destino.prestamoId || null);
+  const [masId, setMasId] = useState(null);
+  const [filtro, setFiltro] = useState(destino.filtro || "todos");
+  const [busqueda, setBusqueda] = useState("");
+  // { prestamo, cuota }; sin cuota es para saldar todo.
+  const [cobrando, setCobrando] = useState(null);
+  const uvaHoy = useUva(prestamos);
+  const registrando = useRef(false);
+  const tarjetaDestino = useRef(null);
+  const [form, setForm] = useState(FORM_VACIO);
   const [formOriginal, setFormOriginal] = useState(null);
   const cargarPrestamos = async () => {
     try {
-      setCargando(true);
       const datos = await leerRegistros("Prestamos");
       setPrestamos(datos);
     } catch (error) {
@@ -61,41 +116,32 @@ const Prestamos = ({ onDataChanged }) => {
   };
   useEffect(() => {
     cargarPrestamos();
-  }, []);
+  }, [refreshKey]);
+  useEffect(() => {
+    if (!cargando) {
+      tarjetaDestino.current?.scrollIntoView({ block: "start" });
+      tarjetaDestino.current = null;
+    }
+  }, [cargando]);
   const abrirNuevo = () => {
     setPrestamoEditando(null);
     setPaso(1);
-    setForm({
-      tipo: "Dado (Presté)",
-      origenDinero: "Efectivo",
-      familiar: "",
-      telefono: "",
-      monto: "",
-      saldo: "",
-      cantidadCuotas: "1",
-      frecuencia: "Mensual",
-      fechaPrimerVencimiento: vencimientoEnUnMes(),
-      fechaRegistro: new Date().toISOString().split("T")[0],
-      estado: "Pendiente",
-      observaciones: "",
-    });
+    setForm(FORM_VACIO());
     setMostrarFormulario(true);
   };
-  const abrirEditar = async (prestamo) => {
-    if (
-      !(await confirmarConHuella(
-        `editar el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      ))
-    ) {
-      return;
-    }
+  const abrirEditar = (prestamo) => {
+    onAviso(null);
     const cuotas = obtenerCuotas(prestamo);
     setPrestamoEditando(prestamo);
     setPaso(1);
     const datosForm = {
       tipo:
         prestamo.Tipo || prestamo["Tipo (Dado/Recibido)"] || "Dado (Presté)",
-      origenDinero: prestamo.Origen || "Efectivo",
+      origenDinero: origenDe(prestamo),
+      moneda: monedaDe(prestamo),
+      uvaInicial: prestamo["UVA inicial"] || "",
+      entrega: "USD",
+      cotizacion: "",
       familiar: prestamo["Familiar/Persona"] || prestamo.Familiar || "",
       telefono: prestamo.Teléfono || prestamo.Telefono || "",
       monto: prestamo["Monto Total"] || prestamo.Monto || "",
@@ -108,12 +154,10 @@ const Prestamos = ({ onDataChanged }) => {
       cantidadCuotas: String(cuotas.length > 0 ? cuotas.length : 1),
       frecuencia: prestamo.Frecuencia || "Mensual",
       fechaPrimerVencimiento:
-        cuotas[0]?.fechaVencimiento ||
-        prestamo.Fecha ||
-        new Date().toISOString().split("T")[0],
-      fechaRegistro: prestamo.Fecha || new Date().toISOString().split("T")[0],
+        cuotas[0]?.fechaVencimiento || prestamo.Fecha || hoyTexto(),
+      fechaRegistro: prestamo.Fecha || hoyTexto(),
       estado: prestamo.Estado || "Pendiente",
-      observaciones: prestamo.Observaciones || "",
+      observaciones: observacionesDe(prestamo),
     };
     setForm(datosForm);
     setFormOriginal(datosForm);
@@ -121,66 +165,75 @@ const Prestamos = ({ onDataChanged }) => {
   };
   const eliminar = async (prestamo) => {
     if (
-      await confirmarConHuella(
-        `ELIMINAR definitivamente el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      )
+      await confirmarConHuella(`eliminar el préstamo de ${personaDe(prestamo)}`)
     ) {
       await eliminarPrestamo(prestamo.ID);
-      await cargarPrestamos();
-      if (onDataChanged) {
-        onDataChanged();
-      }
-    }
-  };
-  const saldar = async (prestamo) => {
-    if (
-      !(await confirmarConHuella(
-        `marcar como TOTALMENTE SALDADO el préstamo de ${prestamo["Familiar/Persona"] || "Familiar"}`,
-      ))
-    ) {
-      return;
-    }
-    let cuotas = Array.isArray(prestamo.Cuotas)
-      ? prestamo.Cuotas.map((c) => ({
-          ...c,
-          estado: "Pagada",
-          fechaPago: new Date().toISOString().split("T")[0],
-        }))
-      : [];
-    await actualizarPrestamo(prestamo.ID, {
-      "Saldo Pendiente": "0",
-      Estado: "Cancelado",
-      Cuotas: cuotas,
-    });
-    await cargarPrestamos();
-    if (onDataChanged) {
+      onAviso("Préstamo eliminado", () =>
+        actualizarPrestamo(prestamo.ID, { _borrado: false }),
+      );
       onDataChanged();
     }
   };
-  const pagar = async (prestamo, cuota) => {
-    const persona =
-      prestamo["Familiar/Persona"] || prestamo.Familiar || "Familiar";
-    const motivo =
-      String(prestamo.Tipo || "")
-        .toLowerCase()
-        .includes("dado") ||
-      String(prestamo.Tipo || "")
-        .toLowerCase()
-        .includes("presté")
-        ? `registrar COBRO de Cuota ${cuota.numero} ($${cuota.monto}) de ${persona}`
-        : `registrar PAGO de Cuota ${cuota.numero} ($${cuota.monto}) a ${persona}`;
-    if (await confirmarConHuella(motivo)) {
-      try {
-        await pagarCuota(prestamo.ID, cuota.numero);
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-      } catch (error) {
-        alert("Error al registrar pago de cuota: " + error.message);
-      }
+  // Tras cobrar una cuota, el botón pasa a ser el de la siguiente. La pausa evita
+  // que un doble toque cobre dos.
+  const registrar = async (accion, texto) => {
+    if (registrando.current) {
+      return;
+    }
+    registrando.current = true;
+    try {
+      const deshacer = await accion();
+      onAviso(texto, deshacer);
+      onDataChanged();
+    } catch (error) {
+      alert("No se pudo registrar: " + error.message);
+    } finally {
+      setTimeout(() => {
+        registrando.current = false;
+      }, 800);
     }
   };
+  // En pesos se anota de un toque. Si no, hay que ver cuánto es hoy.
+  const pagar = (prestamo, cuota) =>
+    monedaDe(prestamo) === "ARS"
+      ? registrar(
+          () => registrarCuota(prestamo, cuota.numero),
+          `Cuota ${cuota.numero} ${esPrestamoDado(prestamo) ? "cobrada" : "pagada"}`,
+        )
+      : setCobrando({ prestamo, cuota });
+  const confirmarCobro = (medioPago, pago) => {
+    const { prestamo, cuota } = cobrando;
+    const cobro = esPrestamoDado(prestamo);
+    setCobrando(null);
+    return cuota
+      ? registrar(
+          () => registrarCuota(prestamo, cuota.numero, medioPago, pago),
+          `Cuota ${cuota.numero} ${cobro ? "cobrada" : "pagada"}`,
+        )
+      : registrar(
+          () => saldarPrestamo(prestamo, medioPago, pago),
+          medioPago && pago.montoPagado !== 0
+            ? `Préstamo saldado, ${cobro ? "cobro" : "pago"} anotado`
+            : "Préstamo saldado",
+        );
+  };
+  const elegirMoneda = async (moneda) => {
+    setForm((previo) => ({ ...previo, moneda }));
+    // Lo que la persona ya haya escrito no se pisa.
+    const completar = (campo, valor) =>
+      valor &&
+      setForm((previo) => ({ ...previo, [campo]: previo[campo] || valor }));
+    if (moneda === "UVA") {
+      completar("uvaInicial", await getUva(form.fechaRegistro));
+    } else if (moneda === "USD") {
+      completar("cotizacion", await getDolar());
+    }
+  };
+  // Con tarjeta siempre salen pesos.
+  const enPesos =
+    form.moneda !== "USD" ||
+    form.origenDinero === "Tarjeta de Crédito" ||
+    form.entrega === "ARS";
   const elegirContacto = async () => {
     try {
       let permisos = await Contacts.checkPermissions();
@@ -226,108 +279,117 @@ const Prestamos = ({ onDataChanged }) => {
     if (!form.familiar || !form.monto) {
       return alert("Completar persona y monto");
     }
-    if (
-      await confirmarConHuella(
-        prestamoEditando ? "guardar los cambios" : "crear este nuevo préstamo",
-      )
-    ) {
-      setGuardando(true);
-      try {
-        const observaciones =
-          `[${form.origenDinero === "Tarjeta de Crédito" ? "💳 Tarjeta" : "💵 Efectivo"}] ${form.observaciones || ""}`.trim();
-        if (prestamoEditando) {
-          const { cuotas, cambio, saldo, estado } = cuotasAlEditar(
-            obtenerCuotas(prestamoEditando),
-            formOriginal,
-            form,
-          );
-          await actualizarPrestamo(prestamoEditando.ID, {
-            Fecha: form.fechaRegistro,
-            Tipo: form.tipo,
-            Origen: form.origenDinero,
-            "Familiar/Persona": form.familiar,
-            Teléfono: form.telefono || "-",
-            "Monto Total": form.monto,
-            "Saldo Pendiente": cambio ? String(saldo) : form.saldo,
-            Estado: cambio ? estado : form.estado,
-            Frecuencia: form.frecuencia,
-            Observaciones: observaciones,
-            Cuotas: cuotas,
-          });
-        } else {
-          const cuotas = generarCuotas(
+    setGuardando(true);
+    try {
+      const observaciones =
+        `[${form.origenDinero === "Tarjeta de Crédito" ? "💳 Tarjeta" : "💵 Efectivo"}] ${form.observaciones || ""}`.trim();
+      if (prestamoEditando) {
+        const { cuotas, cambio, saldo, estado } = cuotasAlEditar(
+          obtenerCuotas(prestamoEditando),
+          formOriginal,
+          form,
+        );
+        await actualizarPrestamo(prestamoEditando.ID, {
+          Fecha: form.fechaRegistro,
+          Tipo: form.tipo,
+          Origen: form.origenDinero,
+          "Familiar/Persona": form.familiar,
+          Teléfono: form.telefono || "-",
+          "Monto Total": form.monto,
+          "Saldo Pendiente": cambio ? String(saldo) : form.saldo,
+          Estado: cambio ? estado : form.estado,
+          Frecuencia: form.frecuencia,
+          Observaciones: observaciones,
+          Cuotas: cuotas,
+          ...(form.moneda !== monedaDe(prestamoEditando) && {
+            Ajuste: "",
+            "UVA inicial": "",
+          }),
+          ...camposDeMoneda(form.moneda, form.uvaInicial),
+        });
+      } else {
+        const cuotas = generarCuotas(
+          form.monto,
+          form.cantidadCuotas,
+          form.fechaPrimerVencimiento,
+          form.frecuencia,
+        );
+        const id = nuevoId("Prestamos");
+        await agregarRegistro(
+          "Prestamos",
+          [
+            id,
+            form.fechaRegistro,
+            form.tipo,
+            form.familiar,
+            form.telefono || "-",
             form.monto,
-            form.cantidadCuotas,
-            form.fechaPrimerVencimiento,
-            form.frecuencia,
-          );
-          const id = `P-${Date.now().toString().slice(-4)}`;
-          await agregarRegistro(
-            "Prestamos",
-            [
-              id,
+            form.saldo !== "" ? form.saldo : form.monto,
+            form.estado,
+            observaciones,
+            JSON.stringify(cuotas),
+          ],
+          cuotas,
+          camposDeMoneda(form.moneda, form.uvaInicial),
+        );
+        const montoPesos =
+          form.moneda === "USD"
+            ? Math.round(form.monto * form.cotizacion * 100) / 100
+            : form.monto;
+        const esDado =
+          form.tipo.includes("Dado") || form.tipo.includes("Presté");
+        const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
+        if (!enPesos) {
+          // Se entregaron dólares: los pesos disponibles no cambian.
+        } else if (esDado) {
+          if (form.origenDinero === "Tarjeta de Crédito") {
+            await agregarRegistro("Gastos", [
               form.fechaRegistro,
-              form.tipo,
-              form.familiar,
-              form.telefono || "-",
-              form.monto,
-              form.saldo !== "" ? form.saldo : form.monto,
-              form.estado,
-              observaciones,
-              JSON.stringify(cuotas),
-            ],
-            cuotas,
-          );
-          const esDado =
-            form.tipo.includes("Dado") || form.tipo.includes("Presté");
-          const totalCuotas = parseInt(form.cantidadCuotas, 10) || 1;
-          if (esDado) {
-            if (form.origenDinero === "Tarjeta de Crédito") {
-              await agregarRegistro("Gastos", [
-                form.fechaRegistro,
-                "Préstamos / Tarjeta",
-                `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
-                form.monto,
-                "Juan",
-                "Tarjeta de Crédito",
-                "-",
-              ]);
-            } else {
-              await agregarRegistro("Gastos", [
-                form.fechaRegistro,
-                "Préstamos",
-                `Préstamo otorgado a ${form.familiar} (${id})`,
-                form.monto,
-                "Juan",
-                "Efectivo",
-                "-",
-              ]);
-            }
-          } else {
-            await agregarRegistro("Ingresos", [
-              form.fechaRegistro,
-              "Préstamo Recibido",
-              `Préstamo recibido de ${form.familiar} (${id})`,
-              form.monto,
+              "Préstamos / Tarjeta",
+              `Compra en tarjeta (${totalCuotas} cuotas) para ${form.familiar} (${id})`,
+              montoPesos,
               "Juan",
-              form.origenDinero === "Tarjeta de Crédito"
-                ? "Tarjeta de Crédito"
-                : "Efectivo",
+              "Tarjeta de Crédito",
+              "-",
+            ]);
+          } else {
+            await agregarRegistro("Gastos", [
+              form.fechaRegistro,
+              "Préstamos",
+              `Préstamo otorgado a ${form.familiar} (${id})`,
+              montoPesos,
+              "Juan",
+              "Efectivo",
+              "-",
             ]);
           }
+        } else {
+          await agregarRegistro("Ingresos", [
+            form.fechaRegistro,
+            "Préstamo Recibido",
+            `Préstamo recibido de ${form.familiar} (${id})`,
+            montoPesos,
+            "Juan",
+            form.origenDinero === "Tarjeta de Crédito"
+              ? "Tarjeta de Crédito"
+              : "Efectivo",
+          ]);
         }
-        setMostrarFormulario(false);
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-      } catch (error) {
-        alert("Error: " + error.message);
-      } finally {
-        setGuardando(false);
       }
+      setMostrarFormulario(false);
+      onAviso(prestamoEditando ? "Cambios guardados" : "Préstamo guardado");
+      onDataChanged();
+    } catch (error) {
+      alert("Error: " + error.message);
+    } finally {
+      setGuardando(false);
     }
   };
+  // Una cuota pagada muestra lo que se pagó; una pendiente, lo que es hoy.
+  const montoDeCuota = (prestamo, cuota) =>
+    monedaDe(prestamo) === "UVA" && cuota.estado === "Pagada"
+      ? formatearMonto(cuota.montoPagado ?? cuota.monto)
+      : formatearDe(prestamo, cuota.monto, uvaHoy);
   const enviarWhatsApp = (prestamo, cuota) => {
     const telefono = String(
       prestamo.Teléfono || prestamo.Telefono || prestamo.telefono || "",
@@ -341,13 +403,11 @@ const Prestamos = ({ onDataChanged }) => {
       prestamo.Familiar ||
       prestamo.Persona ||
       "Familiar";
-    const saldo = parseFloat(
-      prestamo["Saldo Pendiente"] ||
-        prestamo.Saldo ||
-        prestamo["Monto Total"] ||
-        prestamo.Monto ||
-        0,
-    ).toLocaleString();
+    const saldo = formatearDe(prestamo, saldoDe(prestamo), uvaHoy);
+    const ajustado =
+      monedaDe(prestamo) === "UVA"
+        ? `\n📈 Ajustado por inflación al ${formatearFecha(hoyTexto())}`
+        : "";
     const totalCuotas = (
       Array.isArray(prestamo.Cuotas) && prestamo.Cuotas.length > 0
         ? prestamo.Cuotas
@@ -363,7 +423,7 @@ const Prestamos = ({ onDataChanged }) => {
     ).length;
     let mensaje = "";
     if (cuota) {
-      const montoTexto = parseFloat(cuota.monto || 0).toLocaleString();
+      const montoTexto = montoDeCuota(prestamo, cuota);
       const estadoTexto =
         cuota.estado === "Pagada" ? "✅ Pagada" : "⏳ Pendiente de pago";
       if (esDado) {
@@ -371,9 +431,9 @@ const Prestamos = ({ onDataChanged }) => {
 
 📌 *Préstamo Otorgado*
 🔢 Cuota: *${cuota.numero} de ${totalCuotas}*
-💵 Valor de cuota: *$${montoTexto}*
+💵 Valor de cuota: *${montoTexto}*
 📅 Vencimiento: *${formatearFecha(cuota.fechaVencimiento)}*
-⏳ Saldo total restante: *$${saldo}*
+⏳ Saldo total restante: *${saldo}*${ajustado}
 🏷️ Estado: *${estadoTexto}*
 
 Cualquier duda avisame! 🙌`;
@@ -382,24 +442,22 @@ Cualquier duda avisame! 🙌`;
 
 📌 *Préstamo Recibido*
 🔢 Cuota: *${cuota.numero} de ${totalCuotas}*
-💵 Valor de cuota: *$${montoTexto}*
+💵 Valor de cuota: *${montoTexto}*
 📅 Vencimiento: *${formatearFecha(cuota.fechaVencimiento)}*
-⏳ Saldo total pendiente: *$${saldo}*
+⏳ Saldo total pendiente: *${saldo}*${ajustado}
 🏷️ Estado: *${estadoTexto}*
 
 Muchas gracias! 🙏`;
       }
     } else {
-      const montoTexto = parseFloat(
-        prestamo["Monto Total"] || prestamo.Monto || 0,
-      ).toLocaleString();
+      const montoTexto = formatearEn(monedaDe(prestamo), montoDe(prestamo));
       if (esDado) {
         mensaje = `Hola ${persona}! Te paso el resumen del registro familiar:
 
 📌 *Préstamo Otorgado*
 📅 Fecha: ${formatearFecha(prestamo.Fecha)}
-💵 Monto original: $${montoTexto}
-⏳ Saldo pendiente: $${saldo}
+💵 Monto original: ${montoTexto}
+⏳ Saldo pendiente: ${saldo}${ajustado}
 🏷️ Estado: *${prestamo.Estado || "Pendiente"}*
 
 Cualquier duda avisame! 🙌`;
@@ -408,8 +466,8 @@ Cualquier duda avisame! 🙌`;
 
 📌 *Préstamo Recibido*
 📅 Fecha: ${formatearFecha(prestamo.Fecha)}
-💵 Monto que me prestaste: $${montoTexto}
-⏳ Saldo pendiente: $${saldo}
+💵 Monto que me prestaste: ${montoTexto}
+⏳ Saldo pendiente: ${saldo}${ajustado}
 🏷️ Estado: *${prestamo.Estado || "Pendiente"}*
 
 Muchas gracias! 🙏`;
@@ -421,80 +479,23 @@ Muchas gracias! 🙏`;
       : `https://wa.me/?text=${mensajeCodificado}`;
     window.open(enlace, "_blank");
   };
+  // Un préstamo viejo sin cuotas se muestra como una sola cuota.
   const obtenerCuotas = (prestamo) => {
-    if (Array.isArray(prestamo.Cuotas) && prestamo.Cuotas.length > 0) {
-      return prestamo.Cuotas;
+    const cuotas = cuotasGuardadas(prestamo);
+    if (cuotas.length > 0) {
+      return cuotas;
     }
-    if (typeof prestamo.Cuotas == "string") {
-      try {
-        const cuotas = JSON.parse(prestamo.Cuotas);
-        if (Array.isArray(cuotas) && cuotas.length > 0) {
-          return cuotas;
-        }
-      } catch {}
-    }
-    const montoTotal = parseFloat(
-      prestamo["Monto Total"] || prestamo.Monto || 0,
-    );
-    const saldo = parseFloat(
-      prestamo["Saldo Pendiente"] ||
-        prestamo.Saldo ||
-        prestamo["Monto Total"] ||
-        prestamo.Monto ||
-        0,
-    );
+    const saldo = saldoDe(prestamo);
     return [
       {
         numero: 1,
         totalCuotas: 1,
-        monto: montoTotal,
-        fechaVencimiento:
-          prestamo.Fecha || new Date().toISOString().split("T")[0],
+        monto: montoDe(prestamo),
+        fechaVencimiento: prestamo.Fecha || hoyTexto(),
         fechaPago: saldo === 0 ? prestamo.Fecha : null,
         estado: saldo === 0 ? "Pagada" : prestamo.Estado || "Pendiente",
       },
     ];
-  };
-  const estadoCuota = (cuota) => {
-    if (cuota.estado === "Pagada") {
-      return {
-        label: "Pagada",
-        color: "#16a34a",
-      };
-    }
-    const ahora = new Date();
-    const hoyTexto = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, "0")}-${String(ahora.getDate()).padStart(2, "0")}`;
-    const vencimientoTexto = cuota.fechaVencimiento;
-    if (vencimientoTexto === hoyTexto) {
-      return {
-        label: "Vence HOY",
-        color: "#ea580c",
-      };
-    }
-    const hoy = new Date(
-      ahora.getFullYear(),
-      ahora.getMonth(),
-      ahora.getDate(),
-    );
-    const [anio, mes, dia] = vencimientoTexto.split("-").map(Number);
-    const vencimiento = new Date(anio, mes - 1, dia);
-    const diffDias = Math.round((vencimiento - hoy) / 86400000);
-    if (diffDias < 0) {
-      return {
-        label: `Vencida (${Math.abs(diffDias)}d)`,
-        color: "#dc2626",
-      };
-    } else if (diffDias <= 7) {
-      return {
-        label: `Vence en ${diffDias}d`,
-        color: "#d97706",
-      };
-    } else {
-      return {
-        label: `Vence ${vencimientoTexto}`,
-        color: "#2563eb",
-      };
-    }
   };
   const compartirPrestamo = (prestamo) => {
     const telefono = String(
@@ -510,16 +511,14 @@ Muchas gracias! 🙏`;
         .toLowerCase()
         .includes("presté");
     const codigo = generarCodigoPrestamo(prestamo, "Yo");
-    const montoTexto = parseFloat(
-      prestamo["Monto Total"] || prestamo.Monto || 0,
-    ).toLocaleString();
+    const montoTexto = formatearEn(monedaDe(prestamo), montoDe(prestamo));
     const totalCuotas =
       Array.isArray(prestamo.Cuotas) && prestamo.Cuotas.length > 0
         ? prestamo.Cuotas.length
         : 1;
     let mensaje = `🤝 *Registro Familiar Compartido*
 `;
-    mensaje += `Hola ${persona}! Te comparto el registro del préstamo de *$${montoTexto}* (${totalCuotas} cuotas) para tu app de Finanzas Familiares:
+    mensaje += `Hola ${persona}! Te comparto el registro del préstamo de *${montoTexto}* (${totalCuotas} cuotas) para tu app de Finanzas Familiares:
 
 `;
     mensaje += `📲 *Para agregarlo a tu app:*
@@ -550,21 +549,15 @@ ${codigo}
     }
   };
   const confirmarImportacion = async () => {
-    if (
-      !!prestamoImportado &&
-      !!(await confirmarConHuella("importar este préstamo a tu app"))
-    ) {
+    if (prestamoImportado) {
       try {
         await importarPrestamo(prestamoImportado, nombreImportar.trim());
         setMostrarImportar(false);
         setCodigoImportar("");
         setPrestamoImportado(null);
         setNombreImportar("");
-        await cargarPrestamos();
-        if (onDataChanged) {
-          onDataChanged();
-        }
-        alert("¡Préstamo y cuotas importados exitosamente!");
+        onAviso("Préstamo importado");
+        onDataChanged();
       } catch (error) {
         alert("Error importando préstamo: " + error.message);
       }
@@ -581,1341 +574,648 @@ ${codigo}
           form.fechaPrimerVencimiento,
           form.frecuencia,
         );
-  return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "16px",
-        }}
+  const conProxima = prestamos.map((prestamo) => {
+    const cuotas = obtenerCuotas(prestamo);
+    return {
+      prestamo,
+      cuotas,
+      saldado: prestamo.Estado === "Cancelado" || saldoDe(prestamo) === 0,
+      proxima: cuotas.find((c) => c.estado !== "Pagada"),
+    };
+  });
+  const porFecha = (a, b) =>
+    a.proxima && b.proxima
+      ? diasHasta(a.proxima.fechaVencimiento) -
+        diasHasta(b.proxima.fechaVencimiento)
+      : Number(!a.proxima) - Number(!b.proxima);
+  const visibles = conProxima.filter(
+    ({ prestamo }) =>
+      (filtro === "todos" ||
+        (filtro === "dado") === esPrestamoDado(prestamo)) &&
+      coincide(busqueda, [
+        personaDe(prestamo),
+        observacionesDe(prestamo),
+        montoDe(prestamo),
+      ]),
+  );
+  const activos = visibles.filter((p) => !p.saldado).sort(porFecha);
+  const saldados = visibles.filter((p) => p.saldado);
+
+  const tarjeta = ({ prestamo, cuotas, saldado, proxima }) => {
+    const esDado = esPrestamoDado(prestamo);
+    const pagadas = cuotas.filter((c) => c.estado === "Pagada").length;
+    const expandido = expandidoId === prestamo.ID;
+    const conMas = masId === prestamo.ID;
+    const telefono =
+      prestamo.Teléfono || prestamo.Telefono || prestamo.telefono || "";
+    const notas = [
+      observacionesDe(prestamo),
+      origenDe(prestamo) === "Tarjeta de Crédito" && "con tarjeta",
+    ].filter(Boolean);
+    return (
+      <article
+        className="prestamo"
+        key={prestamo.ID}
+        ref={prestamo.ID === destino.prestamoId ? tarjetaDestino : undefined}
       >
-        <h3
-          style={{
-            fontSize: "18px",
-            fontWeight: 800,
-          }}
-        >
-          🤝 Préstamos y Cuotas
-        </h3>
-        <div
-          style={{
-            display: "flex",
-            gap: "6px",
-          }}
-        >
-          <button
-            onClick={() => {
-              setMostrarImportar(true);
-              setPrestamoImportado(null);
-              setCodigoImportar("");
-            }}
-            style={{
-              background: "#1e293b",
-              color: "#38bdf8",
-              border: "1px solid #38bdf8",
-              padding: "8px 10px",
-              borderRadius: "var(--radius-sm)",
-              fontWeight: 700,
-              fontSize: "12px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
-            }}
-            title="Importar registro recibido por WhatsApp"
-          >
-            <span>📥</span> Importar
-          </button>
-          <button
-            onClick={abrirNuevo}
-            style={{
-              background: "var(--primary)",
-              color: "#fff",
-              border: "none",
-              padding: "8px 12px",
-              borderRadius: "var(--radius-sm)",
-              fontWeight: 700,
-              fontSize: "12px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
-            }}
-          >
-            <span>➕</span> Nuevo Préstamo
-          </button>
-        </div>
-      </div>
-      {mostrarFormulario && (
-        <div className="modal-overlay">
-          <div
-            className="bottom-sheet"
-            style={{
-              maxWidth: "440px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "12px",
-              }}
-            >
-              <div>
-                <h4
-                  style={{
-                    fontSize: "16px",
-                    fontWeight: 800,
-                    color: "#fff",
-                  }}
-                >
-                  {prestamoEditando
-                    ? "✏️ Editar Préstamo"
-                    : "✨ Nuevo Préstamo (Paso a Paso)"}
-                </h4>
-                <div
-                  style={{
-                    fontSize: "11px",
-                    color: "var(--text-muted)",
-                    marginTop: "2px",
-                  }}
-                >
-                  Paso {paso} de 3 •{" "}
-                  {paso === 1
-                    ? "¿Quién y Qué?"
-                    : paso === 2
-                      ? "Forma de Pago y Cuotas"
-                      : "Resumen y Confirmación"}
-                </div>
-              </div>
-              <button
-                onClick={() => setMostrarFormulario(false)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "var(--text-muted)",
-                  fontSize: "20px",
-                  cursor: "pointer",
-                }}
-              >
-                ✕
-              </button>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: "6px",
-                marginBottom: "16px",
-              }}
-            >
-              <div
-                style={{
-                  flex: 1,
-                  height: "4px",
-                  borderRadius: "2px",
-                  background:
-                    paso >= 1 ? "var(--primary)" : "rgba(255,255,255,0.1)",
-                }}
-              />
-              <div
-                style={{
-                  flex: 1,
-                  height: "4px",
-                  borderRadius: "2px",
-                  background:
-                    paso >= 2 ? "var(--primary)" : "rgba(255,255,255,0.1)",
-                }}
-              />
-              <div
-                style={{
-                  flex: 1,
-                  height: "4px",
-                  borderRadius: "2px",
-                  background:
-                    paso >= 3 ? "var(--primary)" : "rgba(255,255,255,0.1)",
-                }}
-              />
-            </div>
-            {paso === 1 && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                }}
-              >
-                <div>
-                  <label style={labelStyle}>¿Qué tipo de movimiento es?</label>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "8px",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          tipo: "Dado (Presté)",
-                        })
-                      }
-                      style={{
-                        padding: "10px",
-                        borderRadius: "var(--radius-sm)",
-                        border: form.tipo.includes("Dado")
-                          ? "2px solid #22c55e"
-                          : "1px solid var(--border)",
-                        background: form.tipo.includes("Dado")
-                          ? "rgba(34,197,94,0.15)"
-                          : "var(--bg-card)",
-                        color: "#fff",
-                        fontWeight: 800,
-                        fontSize: "12px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      🟢 Yo presté dinero
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          tipo: "Recibido (Me prestaron)",
-                        })
-                      }
-                      style={{
-                        padding: "10px",
-                        borderRadius: "var(--radius-sm)",
-                        border: form.tipo.includes("Recibido")
-                          ? "2px solid #ef4444"
-                          : "1px solid var(--border)",
-                        background: form.tipo.includes("Recibido")
-                          ? "rgba(239,68,68,0.15)"
-                          : "var(--bg-card)",
-                        color: "#fff",
-                        fontWeight: 800,
-                        fontSize: "12px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      🔴 Me prestaron
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <label style={labelStyle}>¿Cómo se dio el dinero?</label>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "8px",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          origenDinero: "Efectivo",
-                        })
-                      }
-                      style={{
-                        padding: "9px",
-                        borderRadius: "var(--radius-sm)",
-                        border:
-                          form.origenDinero === "Efectivo"
-                            ? "2px solid #38bdf8"
-                            : "1px solid var(--border)",
-                        background:
-                          form.origenDinero === "Efectivo"
-                            ? "rgba(56,189,248,0.15)"
-                            : "var(--bg-card)",
-                        color: "#fff",
-                        fontWeight: 700,
-                        fontSize: "12px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      💵 Efectivo / Transf.
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          origenDinero: "Tarjeta de Crédito",
-                        })
-                      }
-                      style={{
-                        padding: "9px",
-                        borderRadius: "var(--radius-sm)",
-                        border:
-                          form.origenDinero === "Tarjeta de Crédito"
-                            ? "2px solid #a855f7"
-                            : "1px solid var(--border)",
-                        background:
-                          form.origenDinero === "Tarjeta de Crédito"
-                            ? "rgba(168,85,247,0.15)"
-                            : "var(--bg-card)",
-                        color: "#fff",
-                        fontWeight: 700,
-                        fontSize: "12px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      💳 Le presté mi Tarjeta
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    <label style={labelStyle}>Familiar / Persona *</label>
-                    <button
-                      type="button"
-                      onClick={elegirContacto}
-                      style={{
-                        background: "#3b82f6",
-                        color: "#fff",
-                        border: "none",
-                        padding: "3px 8px",
-                        borderRadius: "var(--radius-sm)",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      📖 Agenda del Teléfono
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    name="familiar"
-                    placeholder="Ej: Hermano, Mamá, Juan..."
-                    value={form.familiar}
-                    onChange={handleChange}
-                    style={inputStyle}
-                    required={true}
-                  />
-                </div>
-                <div>
-                  <label style={labelStyle}>
-                    Teléfono / WhatsApp (Opcional)
-                  </label>
-                  <input
-                    type="tel"
-                    name="telefono"
-                    placeholder="Ej: +54 9 249 452-3129"
-                    value={form.telefono}
-                    onChange={handleChange}
-                    style={inputStyle}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!form.familiar) {
-                      return alert("Por favor ingresá el nombre de la persona");
-                    }
-                    setPaso(2);
-                  }}
-                  style={{
-                    background: "var(--primary)",
-                    color: "#fff",
-                    padding: "12px",
-                    borderRadius: "var(--radius-sm)",
-                    border: "none",
-                    fontWeight: 800,
-                    marginTop: "8px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Siguiente: Monto y Cuotas ➜
-                </button>
-              </div>
-            )}
-            {paso === 2 && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                }}
-              >
-                <div>
-                  <label style={labelStyle}>
-                    Monto Total del Préstamo ($) *
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    name="monto"
-                    placeholder="Ej: 30000"
-                    value={form.monto}
-                    onChange={handleChange}
-                    style={{
-                      ...inputStyle,
-                      fontSize: "18px",
-                      fontWeight: 800,
-                      color: "#4ade80",
-                    }}
-                    required={true}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "8px",
-                  }}
-                >
-                  <div>
-                    <label style={labelStyle}>Cantidad de Cuotas</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      name="cantidadCuotas"
-                      value={form.cantidadCuotas}
-                      onChange={handleChange}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Frecuencia</label>
-                    <select
-                      name="frecuencia"
-                      value={form.frecuencia}
-                      onChange={handleChange}
-                      style={inputStyle}
-                    >
-                      <option value="Mensual">🗓️ Mensual</option>
-                      <option value="Quincenal">📅 Quincenal</option>
-                      <option value="Semanal">📆 Semanal</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label style={labelStyle}>
-                    📅 ¿Cuándo vence la PRIMERA cuota?
-                  </label>
-                  <input
-                    type="date"
-                    name="fechaPrimerVencimiento"
-                    value={form.fechaPrimerVencimiento}
-                    onChange={handleChange}
-                    style={inputStyle}
-                  />
-                  <span
-                    style={{
-                      fontSize: "10.5px",
-                      color: "var(--text-muted)",
-                      marginTop: "2px",
-                      display: "block",
-                    }}
-                  >
-                    (Las cuotas siguientes se calcularán automáticamente mes a
-                    mes a partir de esta fecha).
-                  </span>
-                </div>
-                <div>
-                  <label style={labelStyle}>
-                    Motivo / Observaciones (Opcional)
-                  </label>
-                  <input
-                    type="text"
-                    name="observaciones"
-                    placeholder="Ej: Compra de repuesto, cuota heladera..."
-                    value={form.observaciones}
-                    onChange={handleChange}
-                    style={inputStyle}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "8px",
-                    marginTop: "6px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPaso(1)}
-                    style={{
-                      flex: 1,
-                      padding: "12px",
-                      background: "#334155",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    ⬅ Atrás
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!form.monto || parseFloat(form.monto) <= 0) {
-                        return alert("Ingresá un monto válido");
-                      }
-                      setPaso(3);
-                    }}
-                    style={{
-                      flex: 2,
-                      padding: "12px",
-                      background: "var(--primary)",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Ver Cronograma ➜
-                  </button>
-                </div>
-              </div>
-            )}
-            {paso === 3 && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                }}
-              >
-                <div
-                  style={{
-                    background: "rgba(255,255,255,0.05)",
-                    padding: "12px",
-                    borderRadius: "var(--radius-sm)",
-                    borderLeft: "4px solid #4ade80",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: "11px",
-                      color: "#86efac",
-                      fontWeight: 700,
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    {form.tipo.includes("Dado")
-                      ? "🟢 Préstamo Otorgado a:"
-                      : "🔴 Préstamo Recibido de:"}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "18px",
-                      fontWeight: 800,
-                      color: "#fff",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {form.familiar}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "15px",
-                      fontWeight: 800,
-                      color: "#4ade80",
-                      marginTop: "4px",
-                    }}
-                  >
-                    ${parseFloat(form.monto).toLocaleString()} en{" "}
-                    {form.cantidadCuotas} cuotas de $
-                    {cuotasPrevias[0]?.monto.toLocaleString()}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "11.5px",
-                      color: "var(--text-muted)",
-                      marginTop: "4px",
-                    }}
-                  >
-                    Modo: {form.origenDinero} • 1er Vencimiento:{" "}
-                    <b>{form.fechaPrimerVencimiento}</b>
-                  </div>
-                </div>
-                <div>
-                  <div
-                    style={{
-                      fontSize: "12px",
-                      fontWeight: 800,
-                      color: "#93c5fd",
-                      marginBottom: "6px",
-                    }}
-                  >
-                    📋 Cronograma de Cuotas a Guardar:
-                  </div>
-                  <div
-                    style={{
-                      maxHeight: "160px",
-                      overflowY: "auto",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
-                    }}
-                  >
-                    {cuotasPrevias.map((cuota, indice) => (
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          background: "rgba(0,0,0,0.3)",
-                          padding: "8px 10px",
-                          borderRadius: "4px",
-                          fontSize: "11.5px",
-                        }}
-                        key={indice}
-                      >
-                        <span>
-                          Cuota {cuota.numero} de {cuotasPrevias.length}
-                        </span>
-                        <span
-                          style={{
-                            color: "#93c5fd",
-                          }}
-                        >
-                          📅 Vence: {cuota.fechaVencimiento}
-                        </span>
-                        <span
-                          style={{
-                            fontWeight: 800,
-                            color: "#4ade80",
-                          }}
-                        >
-                          ${cuota.monto.toLocaleString()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "8px",
-                    marginTop: "6px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPaso(2)}
-                    style={{
-                      flex: 1,
-                      padding: "12px",
-                      background: "#334155",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    ⬅ Ajustar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={guardando}
-                    onClick={guardar}
-                    style={{
-                      flex: 2,
-                      padding: "12px",
-                      background: "#16a34a",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 800,
-                      cursor: "pointer",
-                      display: "flex",
-                      justifyContent: "center",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                  >
-                    <span>👆</span>{" "}
-                    {guardando ? "Guardando..." : "Confirmar con Huella"}
-                  </button>
-                </div>
-              </div>
+        <div className="prestamo-cabeza">
+          <div>
+            <small>{esDado ? "Le prestaste a" : "Te prestó"}</small>
+            <h3>{personaDe(prestamo)}</h3>
+            {notas.length > 0 && <p className="nota">{notas.join(", ")}</p>}
+          </div>
+          <div className="prestamo-saldo">
+            <small>{saldado ? "Saldado" : esDado ? "Te debe" : "Debés"}</small>
+            <strong className={saldado ? "" : esDado ? "entra" : "sale"}>
+              {saldado
+                ? formatearEn(monedaDe(prestamo), montoDe(prestamo))
+                : formatearDe(prestamo, saldoDe(prestamo), uvaHoy)}
+            </strong>
+            {!saldado && (
+              <small>
+                de {formatearDe(prestamo, montoDe(prestamo), uvaHoy)}
+              </small>
             )}
           </div>
         </div>
-      )}
-      {mostrarImportar && (
-        <div className="modal-overlay">
-          <div
-            className="bottom-sheet"
-            style={{
-              maxWidth: "420px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                marginBottom: "14px",
-              }}
+        {!saldado && monedaDe(prestamo) === "UVA" && (
+          <p className="nota">{textoAjuste(prestamo, uvaHoy)}</p>
+        )}
+        <div className="avance">
+          <div className="avance-barra">
+            <div style={{ width: `${(pagadas / cuotas.length) * 100}%` }} />
+          </div>
+          <small>
+            {pagadas} de {cuotas.length}{" "}
+            {cuotas.length === 1 ? "cuota pagada" : "cuotas pagadas"}
+          </small>
+        </div>
+        {!saldado && proxima && !expandido && (
+          <div className={`proxima ${urgencia(proxima.fechaVencimiento)}`}>
+            <div>
+              <strong>
+                Cuota {proxima.numero}: {montoDeCuota(prestamo, proxima)}
+              </strong>
+              <small>{textoVencimiento(proxima.fechaVencimiento)}</small>
+            </div>
+            <button
+              className="btn btn-principal"
+              onClick={() => pagar(prestamo, proxima)}
             >
-              <h4
-                style={{
-                  fontSize: "16px",
-                  fontWeight: 800,
-                }}
-              >
-                📥 Importar Préstamo Compartido
-              </h4>
+              {esDado ? "Cobrar" : "Pagar"}
+            </button>
+          </div>
+        )}
+        {expandido && (
+          <ul className="cuotas">
+            {cuotas.map((cuota) => {
+              const pagada = cuota.estado === "Pagada";
+              return (
+                <li key={cuota.numero}>
+                  <div>
+                    <strong>
+                      Cuota {cuota.numero}: {montoDeCuota(prestamo, cuota)}
+                    </strong>
+                    <small
+                      className={
+                        pagada ? "pagada" : urgencia(cuota.fechaVencimiento)
+                      }
+                    >
+                      {pagada ? (
+                        <>
+                          <Check size={14} /> Pagada
+                          {cuota.fechaPago &&
+                            ` el ${formatearFecha(cuota.fechaPago)}`}
+                        </>
+                      ) : diasHasta(cuota.fechaVencimiento) > 30 ? (
+                        textoVencimiento(cuota.fechaVencimiento)
+                      ) : (
+                        `${formatearFecha(cuota.fechaVencimiento)}, ${textoVencimiento(cuota.fechaVencimiento).toLowerCase()}`
+                      )}
+                    </small>
+                  </div>
+                  <button
+                    className="btn-icono"
+                    onClick={() => enviarWhatsApp(prestamo, cuota)}
+                    aria-label={`Avisar por WhatsApp la cuota ${cuota.numero}`}
+                  >
+                    <MessageCircle size={18} />
+                  </button>
+                  {!pagada && (
+                    <button
+                      className="btn btn-principal"
+                      onClick={() => pagar(prestamo, cuota)}
+                    >
+                      {esDado ? "Cobrar" : "Pagar"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="acciones">
+          <button
+            className="btn"
+            aria-expanded={expandido}
+            onClick={() => setExpandidoId(expandido ? null : prestamo.ID)}
+          >
+            {expandido ? "Ocultar cuotas" : "Ver cuotas"}
+          </button>
+          <button
+            className="btn"
+            onClick={() =>
+              enviarWhatsApp(prestamo, proxima || cuotas[cuotas.length - 1])
+            }
+          >
+            <MessageCircle size={16} /> Avisar
+          </button>
+          <button
+            className="btn"
+            aria-expanded={conMas}
+            onClick={() => setMasId(conMas ? null : prestamo.ID)}
+          >
+            <MoreHorizontal size={16} /> Más
+          </button>
+        </div>
+        {conMas && (
+          <div className="mas">
+            <p className="nota">
+              Préstamo del {formatearFecha(prestamo.Fecha)}
+              {telefono && telefono !== "-" && `, teléfono ${telefono}`}
+            </p>
+            <button className="btn" onClick={() => abrirEditar(prestamo)}>
+              <Pencil size={16} /> Editar
+            </button>
+            {!saldado && (
+              <button className="btn" onClick={() => setCobrando({ prestamo })}>
+                <CheckCheck size={16} /> Marcar como saldado
+              </button>
+            )}
+            <button className="btn" onClick={() => compartirPrestamo(prestamo)}>
+              <Smartphone size={16} /> Pasar a otro celular
+            </button>
+            <button
+              className="btn btn-peligro"
+              onClick={() => eliminar(prestamo)}
+            >
+              <Trash2 size={16} /> Eliminar
+            </button>
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  const abrirImportar = () => {
+    setMostrarImportar(true);
+    setPrestamoImportado(null);
+    setCodigoImportar("");
+  };
+  return (
+    <div>
+      <div className="titulo-pantalla">
+        <h2>Préstamos</h2>
+        <button className="btn" onClick={abrirImportar}>
+          <Download size={16} /> Importar
+        </button>
+        <button className="btn btn-principal" onClick={abrirNuevo}>
+          <Plus size={18} /> Nuevo
+        </button>
+      </div>
+
+      {mostrarFormulario && (
+        <Hoja
+          titulo={prestamoEditando ? "Editar préstamo" : "Nuevo préstamo"}
+          subtitulo={`Paso ${paso} de 3: ${["persona", "monto y cuotas", "revisar y guardar"][paso - 1]}`}
+          onClose={() => setMostrarFormulario(false)}
+        >
+          <div className="pasos" aria-hidden="true">
+            {[1, 2, 3].map((n) => (
+              <span key={n} className={paso >= n ? "hecho" : ""} />
+            ))}
+          </div>
+          {paso === 1 && (
+            <div className="formulario">
+              <Opciones
+                etiqueta="¿Quién prestó?"
+                valor={
+                  form.tipo.includes("Dado")
+                    ? "Dado (Presté)"
+                    : "Recibido (Me prestaron)"
+                }
+                onChange={(tipo) => setForm({ ...form, tipo })}
+                opciones={[
+                  ["Dado (Presté)", "Yo presté"],
+                  ["Recibido (Me prestaron)", "Me prestaron"],
+                ]}
+              />
+              <Opciones
+                etiqueta="¿Cómo se dio el dinero?"
+                valor={form.origenDinero}
+                onChange={(origenDinero) => setForm({ ...form, origenDinero })}
+                opciones={[
+                  ["Efectivo", "Efectivo o transferencia"],
+                  ["Tarjeta de Crédito", "Con tarjeta de crédito"],
+                ]}
+              />
+              <Campo etiqueta="Persona">
+                <input
+                  type="text"
+                  name="familiar"
+                  placeholder="Ej: Hermano, Mamá, Juan"
+                  value={form.familiar}
+                  onChange={handleChange}
+                />
+              </Campo>
+              <button type="button" className="btn" onClick={elegirContacto}>
+                <BookUser size={18} /> Elegir de mis contactos
+              </button>
+              <Campo etiqueta="WhatsApp (opcional)">
+                <input
+                  type="tel"
+                  name="telefono"
+                  placeholder="Ej: +54 9 11 5555-0100"
+                  value={form.telefono}
+                  onChange={handleChange}
+                />
+              </Campo>
               <button
-                onClick={() => setMostrarImportar(false)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "var(--text-muted)",
-                  fontSize: "20px",
-                  cursor: "pointer",
+                type="button"
+                className="btn btn-principal btn-grande"
+                onClick={() => {
+                  if (!form.familiar) {
+                    return alert("Ingresá el nombre de la persona");
+                  }
+                  setPaso(2);
                 }}
               >
-                ✕
+                Siguiente
               </button>
             </div>
-            <p
-              style={{
-                fontSize: "12px",
-                color: "var(--text-muted)",
-                marginBottom: "10px",
-                lineHeight: 1.4,
-              }}
-            >
-              Pegá el código que te pasaron por WhatsApp. La app lo invertirá
-              automáticamente (si la otra persona lo registró como{" "}
-              <i>"presté"</i>, a vos se te guardará como <i>"debo"</i> con las
-              mismas cuotas).
-            </p>
-            {prestamoImportado ? (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                }}
-              >
-                <div
-                  style={{
-                    background: "rgba(255,255,255,0.05)",
-                    padding: "12px",
-                    borderRadius: "var(--radius-sm)",
-                    borderLeft: "4px solid #38bdf8",
-                    textAlign: "left",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: "11px",
-                      color: "#93c5fd",
-                      fontWeight: 700,
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    Tipo a guardar en tu app:
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "15px",
-                      fontWeight: 800,
-                      color: "#fff",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {prestamoImportado.rolParaReceptor}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "13px",
-                      color: "#4ade80",
-                      fontWeight: 800,
-                      marginTop: "4px",
-                    }}
-                  >
-                    Monto: $
-                    {parseFloat(prestamoImportado.montoTotal).toLocaleString()}{" "}
-                    ({prestamoImportado.cuotas?.length || 1} cuotas)
-                  </div>
-                  <div
-                    style={{
-                      fontSize: "11px",
-                      color: "var(--text-muted)",
-                      marginTop: "2px",
-                    }}
-                  >
-                    📅 Fecha original: {prestamoImportado.fecha}
-                  </div>
-                </div>
-                <div>
-                  <label style={labelStyle}>
-                    ¿Quién es el familiar / persona?
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={
-                      prestamoImportado.emisorNombre ||
-                      "Ej: Juan, Hermano, Mamá..."
-                    }
-                    value={nombreImportar}
-                    onChange={(e) => setNombreImportar(e.target.value)}
-                    style={inputStyle}
+          )}
+          {paso === 2 && (
+            <div className="formulario">
+              {prestamoEditando && form.moneda === "USD" ? (
+                <p className="nota">Este préstamo es en dólares.</p>
+              ) : (
+                <>
+                  <Opciones
+                    etiqueta="¿En qué se devuelve?"
+                    valor={form.moneda}
+                    onChange={elegirMoneda}
+                    opciones={[
+                      ["ARS", "Pesos"],
+                      ["UVA", "Pesos con inflación"],
+                      ...(prestamoEditando ? [] : [["USD", "Dólares"]]),
+                    ]}
                   />
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "8px",
+                  <p className="nota">{AYUDA_MONEDA[form.moneda]}</p>
+                </>
+              )}
+              <Campo
+                etiqueta={
+                  form.moneda === "USD"
+                    ? "Monto total (US$)"
+                    : "Monto total ($)"
+                }
+              >
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  name="monto"
+                  className="campo-monto"
+                  placeholder="0"
+                  value={form.monto}
+                  onChange={handleChange}
+                />
+              </Campo>
+              {form.moneda === "UVA" && (
+                <Campo
+                  etiqueta={`Valor de la UVA el ${formatearFecha(form.fechaRegistro)}`}
+                  ayuda="Se completa solo si hay internet."
+                >
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    name="uvaInicial"
+                    value={form.uvaInicial}
+                    onChange={handleChange}
+                  />
+                </Campo>
+              )}
+              {form.moneda === "USD" && !prestamoEditando && (
+                <>
+                  {form.origenDinero !== "Tarjeta de Crédito" && (
+                    <Opciones
+                      etiqueta="¿Qué se entregó?"
+                      valor={form.entrega}
+                      onChange={(entrega) => setForm({ ...form, entrega })}
+                      opciones={[
+                        ["USD", "Dólares"],
+                        ["ARS", "Pesos"],
+                      ]}
+                    />
+                  )}
+                  {enPesos ? (
+                    <Campo
+                      etiqueta="Cotización del dólar ($)"
+                      ayuda="Propone el blue, venta. Podés cambiarla."
+                    >
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        name="cotizacion"
+                        value={form.cotizacion}
+                        onChange={handleChange}
+                      />
+                    </Campo>
+                  ) : (
+                    <p className="nota">
+                      No cambia tu dinero disponible, que está en pesos.
+                    </p>
+                  )}
+                </>
+              )}
+              <div className="dos-columnas">
+                <Campo etiqueta="Cuotas">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="60"
+                    name="cantidadCuotas"
+                    value={form.cantidadCuotas}
+                    onChange={handleChange}
+                  />
+                </Campo>
+                <Campo etiqueta="Frecuencia">
+                  <select
+                    name="frecuencia"
+                    value={form.frecuencia}
+                    onChange={handleChange}
+                  >
+                    <option value="Mensual">Mensual</option>
+                    <option value="Quincenal">Quincenal</option>
+                    <option value="Semanal">Semanal</option>
+                  </select>
+                </Campo>
+              </div>
+              <Campo
+                etiqueta="Vencimiento de la primera cuota"
+                ayuda="Las demás se calculan a partir de esta fecha."
+              >
+                <input
+                  type="date"
+                  name="fechaPrimerVencimiento"
+                  value={form.fechaPrimerVencimiento}
+                  onChange={handleChange}
+                />
+              </Campo>
+              <Campo etiqueta="Motivo (opcional)">
+                <input
+                  type="text"
+                  name="observaciones"
+                  placeholder="Ej: Cuota de la heladera"
+                  value={form.observaciones}
+                  onChange={handleChange}
+                />
+              </Campo>
+              <div className="pie">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setPaso(1)}
+                >
+                  Atrás
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-principal"
+                  onClick={() => {
+                    if (!form.monto || parseFloat(form.monto) <= 0) {
+                      return alert("Ingresá un monto válido");
+                    }
+                    if (form.moneda === "UVA" && !(form.uvaInicial > 0)) {
+                      return alert("Falta el valor de la UVA");
+                    }
+                    if (
+                      form.moneda === "USD" &&
+                      !prestamoEditando &&
+                      enPesos &&
+                      !(form.cotizacion > 0)
+                    ) {
+                      return alert("Falta la cotización del dólar");
+                    }
+                    setPaso(3);
                   }}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setPrestamoImportado(null)}
-                    style={{
-                      flex: 1,
-                      padding: "10px",
-                      background: "#334155",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Volver
-                  </button>
-                  <button
-                    type="button"
-                    onClick={confirmarImportacion}
-                    style={{
-                      flex: 2,
-                      padding: "10px",
-                      background: "var(--primary)",
-                      color: "#fff",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    🔐 Guardar con Huella
-                  </button>
-                </div>
+                  Ver cuotas
+                </button>
               </div>
-            ) : (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "10px",
-                }}
+            </div>
+          )}
+          {paso === 3 && (
+            <div className="formulario">
+              <div className="repaso">
+                <small>
+                  {form.tipo.includes("Dado") ? "Le prestás a" : "Te presta"}
+                </small>
+                <h3>{form.familiar}</h3>
+                <strong>{formatearEn(form.moneda, form.monto)}</strong>
+                <p className="nota">
+                  {form.origenDinero === "Tarjeta de Crédito"
+                    ? "Con tarjeta de crédito"
+                    : enPesos
+                      ? "En efectivo o transferencia"
+                      : "Entregado en dólares"}
+                  {form.moneda === "UVA" && ", se ajusta por inflación"}
+                  {!prestamoEditando &&
+                    form.moneda === "USD" &&
+                    enPesos &&
+                    `, son ${formatearMonto(form.monto * form.cotizacion)}`}
+                </p>
+              </div>
+              <ul className="cuotas cuotas-previas">
+                {cuotasPrevias.map((cuota) => (
+                  <li key={cuota.numero}>
+                    <div>
+                      <strong>Cuota {cuota.numero}</strong>
+                      <small>
+                        {cuota.estado === "Pagada"
+                          ? "Pagada"
+                          : `Vence el ${formatearFecha(cuota.fechaVencimiento)}`}
+                      </small>
+                    </div>
+                    <span className="monto">
+                      {formatearEn(form.moneda, cuota.monto)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="pie">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setPaso(2)}
+                >
+                  Atrás
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-principal"
+                  disabled={guardando}
+                  onClick={guardar}
+                >
+                  {guardando ? "Guardando..." : "Guardar préstamo"}
+                </button>
+              </div>
+            </div>
+          )}
+        </Hoja>
+      )}
+
+      {cobrando && (
+        <CobroPrestamo
+          {...cobrando}
+          uvaHoy={uvaHoy}
+          onConfirmar={confirmarCobro}
+          onClose={() => setCobrando(null)}
+        />
+      )}
+
+      {mostrarImportar && (
+        <Hoja
+          titulo="Importar préstamo"
+          onClose={() => setMostrarImportar(false)}
+        >
+          {prestamoImportado ? (
+            <div className="formulario">
+              <div className="repaso">
+                <small>Se va a guardar como</small>
+                <h3>
+                  {prestamoImportado.rolParaReceptor.includes("Dado")
+                    ? "Yo presté"
+                    : "Me prestaron"}
+                </h3>
+                <strong>
+                  {formatearEn(
+                    prestamoImportado.moneda,
+                    prestamoImportado.montoTotal,
+                  )}
+                </strong>
+                <p className="nota">
+                  {prestamoImportado.cuotas?.length || 1}{" "}
+                  {(prestamoImportado.cuotas?.length || 1) === 1
+                    ? "cuota"
+                    : "cuotas"}
+                  , préstamo del {formatearFecha(prestamoImportado.fecha)}
+                </p>
+              </div>
+              <Campo etiqueta="¿Con quién es el préstamo?">
+                <input
+                  type="text"
+                  placeholder={
+                    prestamoImportado.emisorNombre || "Ej: Juan, Hermano, Mamá"
+                  }
+                  value={nombreImportar}
+                  onChange={(e) => setNombreImportar(e.target.value)}
+                />
+              </Campo>
+              <div className="pie">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setPrestamoImportado(null)}
+                >
+                  Atrás
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-principal"
+                  onClick={confirmarImportacion}
+                >
+                  {" "}
+                  Guardar préstamo
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="formulario">
+              <Campo
+                etiqueta="Código que te mandaron por WhatsApp"
+                ayuda="Si la otra persona anotó que te prestó, en tu app queda como deuda tuya, con las mismas cuotas."
               >
                 <textarea
                   rows="4"
-                  placeholder="Pegar código FFA-LOAN:... aquí"
+                  placeholder="FFA-LOAN:..."
                   value={codigoImportar}
                   onChange={(e) => setCodigoImportar(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: "10px",
-                    borderRadius: "var(--radius-sm)",
-                    fontSize: "12px",
-                    fontFamily: "monospace",
-                    background: "var(--bg-app)",
-                    color: "#fff",
-                    border: "1px solid var(--border)",
-                  }}
                 />
-                <button
-                  type="button"
-                  onClick={leerCodigo}
-                  style={{
-                    background: "#38bdf8",
-                    color: "#0f172a",
-                    padding: "10px",
-                    borderRadius: "var(--radius-sm)",
-                    border: "none",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                  }}
-                >
-                  🔍 Leer Datos del Préstamo
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {cargando ? (
-        <p
-          style={{
-            color: "var(--text-muted)",
-            textAlign: "center",
-          }}
-        >
-          Cargando préstamos y cuotas...
-        </p>
-      ) : prestamos.length === 0 ? (
-        <div
-          style={{
-            padding: "32px",
-            textAlign: "center",
-            background: "var(--bg-card)",
-            borderRadius: "var(--radius-md)",
-            color: "var(--text-muted)",
-          }}
-        >
-          No hay préstamos activos registrados.
-        </div>
-      ) : (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "12px",
-          }}
-        >
-          {prestamos.map((prestamo, indice) => {
-            const esDado =
-              String(
-                prestamo.Tipo || prestamo["Tipo (Dado/Recibido)"] || "",
-              ).includes("Dado") ||
-              String(prestamo.Tipo || "").includes("Presté");
-            const persona =
-              prestamo["Familiar/Persona"] ||
-              prestamo.Familiar ||
-              prestamo.Persona ||
-              "Familiar";
-            const telefono =
-              prestamo.Teléfono || prestamo.Telefono || prestamo.telefono || "";
-            const montoTotal = parseFloat(
-              prestamo["Monto Total"] || prestamo.Monto || 0,
-            );
-            const saldo = parseFloat(
-              prestamo["Saldo Pendiente"] ||
-                prestamo.Saldo ||
-                prestamo["Monto Total"] ||
-                prestamo.Monto ||
-                0,
-            );
-            const saldado = prestamo.Estado === "Cancelado" || saldo === 0;
-            const cuotas = obtenerCuotas(prestamo);
-            const pagadas = cuotas.filter((c) => c.estado === "Pagada").length;
-            const expandido = expandidoId === prestamo.ID;
-            const proximaCuota =
-              cuotas.find((c) => c.estado !== "Pagada") ||
-              cuotas[cuotas.length - 1];
-            return (
-              <div
-                style={{
-                  background: "var(--bg-card)",
-                  padding: "14px",
-                  borderRadius: "var(--radius-md)",
-                  borderLeft: `4px solid ${saldado ? "#16a34a" : esDado ? "var(--success)" : "var(--danger)"}`,
-                  boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
-                }}
-                key={indice}
+              </Campo>
+              <button
+                type="button"
+                className="btn btn-principal btn-grande"
+                onClick={leerCodigo}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        color: esDado ? "#86efac" : "#fca5a5",
-                        textTransform: "uppercase",
-                      }}
-                    >
-                      {esDado ? "🟢 Le presté a:" : "🔴 Me prestó:"}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "17px",
-                        fontWeight: 800,
-                        marginTop: "2px",
-                      }}
-                    >
-                      {persona}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--text-muted)",
-                        marginTop: "4px",
-                      }}
-                    >
-                      📅 {formatearFecha(prestamo.Fecha)}{" "}
-                      {telefono ? `• 📞 ${telefono}` : ""}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--text-muted)",
-                        marginTop: "2px",
-                      }}
-                    >
-                      📝 {prestamo.Observaciones || "Sin observaciones"}
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      textAlign: "right",
-                    }}
+                Leer código
+              </button>
+            </div>
+          )}
+        </Hoja>
+      )}
+
+      {cargando ? (
+        <p className="nota">Cargando préstamos...</p>
+      ) : prestamos.length === 0 ? (
+        <Vacio icono={HandCoins} titulo="Todavía no cargaste préstamos">
+          <p>Anotá lo que prestaste o lo que te prestaron, con sus cuotas.</p>
+          <button className="btn btn-principal" onClick={abrirNuevo}>
+            <Plus size={18} /> Nuevo préstamo
+          </button>
+        </Vacio>
+      ) : (
+        <>
+          {(prestamos.length > 1 || filtro !== "todos") && (
+            <div className="filtros">
+              <div className="chips" role="group" aria-label="Mostrar">
+                {[
+                  ["todos", "Todos"],
+                  ["dado", "Me deben"],
+                  ["recibido", "Yo debo"],
+                ].map(([clave, texto]) => (
+                  <button
+                    key={clave}
+                    aria-pressed={filtro === clave}
+                    onClick={() => setFiltro(clave)}
                   >
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: 800,
-                        color: esDado ? "#4ade80" : "#f87171",
-                      }}
-                    >
-                      {esDado ? "+" : "-"}${montoTotal.toLocaleString()}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "11.5px",
-                        color: "#cbd5e1",
-                        marginTop: "2px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      Saldo: ${saldo.toLocaleString()}
-                    </div>
-                    <span
-                      style={{
-                        fontSize: "11px",
-                        background: saldado ? "#166534" : "#854d0e",
-                        color: "#fff",
-                        padding: "3px 8px",
-                        borderRadius: "10px",
-                        display: "inline-block",
-                        marginTop: "4px",
-                      }}
-                    >
-                      {prestamo.Estado || "Pendiente"}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  style={{
-                    marginTop: "12px",
-                    background: "rgba(255,255,255,0.06)",
-                    borderRadius: "6px",
-                    padding: "8px 10px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      marginBottom: "6px",
-                    }}
-                  >
-                    <span>
-                      📊 Progreso: {pagadas} de {cuotas.length} cuotas pagadas
-                    </span>
-                    <span>{Math.round((pagadas / cuotas.length) * 100)}%</span>
-                  </div>
-                  <div
-                    style={{
-                      width: "100%",
-                      height: "6px",
-                      background: "rgba(255,255,255,0.1)",
-                      borderRadius: "3px",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${(pagadas / cuotas.length) * 100}%`,
-                        height: "100%",
-                        background: saldado
-                          ? "#16a34a"
-                          : esDado
-                            ? "#22c55e"
-                            : "#ef4444",
-                        transition: "width 0.3s",
-                      }}
-                    />
-                  </div>
-                </div>
-                <div
-                  style={{
-                    marginTop: "12px",
-                    paddingTop: "10px",
-                    borderTop: "1px solid rgba(255,255,255,0.08)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "6px",
-                    }}
-                  >
-                    <button
-                      onClick={() =>
-                        setExpandidoId(expandido ? null : prestamo.ID)
-                      }
-                      style={{
-                        background: expandido ? "#475569" : "#1e293b",
-                        color: "#38bdf8",
-                        border: "1px solid #38bdf8",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "5px 9px",
-                        fontSize: "11.5px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {expandido
-                        ? "🔼 Ocultar Cuotas"
-                        : `📅 Ver Cuotas (${cuotas.length})`}
-                    </button>
-                    <button
-                      onClick={() => abrirEditar(prestamo)}
-                      style={{
-                        background: "#334155",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "5px 8px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                      title="Editar con huella"
-                    >
-                      ✏️
-                    </button>
-                    {!saldado && (
-                      <button
-                        onClick={() => saldar(prestamo)}
-                        style={{
-                          background: "#065f46",
-                          color: "#6ee7b7",
-                          border: "none",
-                          borderRadius: "var(--radius-sm)",
-                          padding: "5px 8px",
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                        title="Marcar como saldado"
-                      >
-                        ✅ Saldar
-                      </button>
-                    )}
-                    <button
-                      onClick={() => eliminar(prestamo)}
-                      style={{
-                        background: "#450a0a",
-                        color: "#fca5a5",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "5px 8px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                      title="Eliminar con huella"
-                    >
-                      🗑️
-                    </button>
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "6px",
-                    }}
-                  >
-                    <button
-                      onClick={() => compartirPrestamo(prestamo)}
-                      style={{
-                        background: "#0284c7",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "6px 8px",
-                        fontSize: "11px",
-                        fontWeight: 800,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        cursor: "pointer",
-                      }}
-                      title="Compartir registro para que la otra persona lo importe en su app"
-                    >
-                      <span>🤝</span> Pasar a App
-                    </button>
-                    <button
-                      onClick={() => enviarWhatsApp(prestamo, proximaCuota)}
-                      style={{
-                        background: "#25D366",
-                        color: "#000",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "6px 9px",
-                        fontSize: "11px",
-                        fontWeight: 800,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        cursor: "pointer",
-                      }}
-                      title="Aviso de vencimiento / comprobante por WhatsApp"
-                    >
-                      <span>💬</span> Aviso
-                    </button>
-                  </div>
-                </div>
-                {expandido && (
-                  <div
-                    style={{
-                      marginTop: "12px",
-                      paddingTop: "10px",
-                      borderTop: "1px dashed rgba(255,255,255,0.15)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "8px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        fontWeight: 800,
-                        color: "#93c5fd",
-                        marginBottom: "2px",
-                      }}
-                    >
-                      📋 Cronograma Individual de Cuotas
-                    </div>
-                    {cuotas.map((cuota, indiceCuota) => {
-                      const estado = estadoCuota(cuota);
-                      const pagada = cuota.estado === "Pagada";
-                      return (
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            background: "rgba(0,0,0,0.25)",
-                            padding: "8px 10px",
-                            borderRadius: "var(--radius-sm)",
-                            borderLeft: `3px solid ${estado.color}`,
-                          }}
-                          key={indiceCuota}
-                        >
-                          <div>
-                            <div
-                              style={{
-                                fontSize: "12px",
-                                fontWeight: 800,
-                                color: "#fff",
-                              }}
-                            >
-                              Cuota {cuota.numero} de {cuotas.length} • $
-                              {parseFloat(cuota.monto).toLocaleString()}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: "11px",
-                                color: "var(--text-muted)",
-                                marginTop: "2px",
-                              }}
-                            >
-                              📅 Vence: {formatearFecha(cuota.fechaVencimiento)}{" "}
-                              {pagada && cuota.fechaPago
-                                ? `• Pagada: ${formatearFecha(cuota.fechaPago)}`
-                                : ""}
-                            </div>
-                          </div>
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "6px",
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: "10.5px",
-                                fontWeight: 700,
-                                color: "#fff",
-                                background: estado.color,
-                                padding: "2px 6px",
-                                borderRadius: "4px",
-                              }}
-                            >
-                              {estado.label}
-                            </span>
-                            {!pagada && (
-                              <button
-                                onClick={() => pagar(prestamo, cuota)}
-                                style={{
-                                  background: esDado ? "#15803d" : "#b91c1c",
-                                  color: "#fff",
-                                  border: "none",
-                                  borderRadius: "4px",
-                                  padding: "4px 8px",
-                                  fontSize: "11px",
-                                  fontWeight: 800,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                {esDado ? "💰 Cobrar" : "💸 Pagar"}
-                              </button>
-                            )}
-                            <button
-                              onClick={() => enviarWhatsApp(prestamo, cuota)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                fontSize: "14px",
-                                cursor: "pointer",
-                                padding: "2px",
-                              }}
-                              title="Enviar aviso de esta cuota por WhatsApp"
-                            >
-                              📲
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                    {texto}
+                  </button>
+                ))}
               </div>
-            );
-          })}
-        </div>
+              {prestamos.length > 4 && (
+                <Buscador
+                  valor={busqueda}
+                  onChange={setBusqueda}
+                  ayuda="Buscar por persona o motivo"
+                />
+              )}
+            </div>
+          )}
+          {visibles.length === 0 && (
+            <p className="nota">No hay préstamos que coincidan.</p>
+          )}
+          <div className="prestamos">{activos.map(tarjeta)}</div>
+          {saldados.length > 0 && (
+            <>
+              <h2 className="titulo-seccion">Saldados</h2>
+              <div className="prestamos">{saldados.map(tarjeta)}</div>
+            </>
+          )}
+        </>
       )}
     </div>
   );

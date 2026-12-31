@@ -1,4 +1,21 @@
-import { agregarRegistro } from "./datos";
+import { hoyTexto } from "../utils/fecha.js";
+import { nuevoId } from "../utils/fusion.js";
+import { monedaDe } from "../utils/moneda.js";
+import { agregarRegistro } from "./datos.js";
+
+const ACLARACION = {
+  ARS: "",
+  USD: "(Los montos son en dólares) ",
+  UVA: "(Se ajusta por inflación) ",
+};
+
+// Los campos que dicen en qué está el préstamo. En pesos no lleva ninguno.
+export const camposDeMoneda = (moneda, uvaInicial) =>
+  moneda === "USD"
+    ? { Moneda: "USD" }
+    : moneda === "UVA"
+      ? { Ajuste: "UVA", "UVA inicial": Number(uvaInicial) }
+      : {};
 
 export const generarCodigoPrestamo = (prestamo, emisor = "Yo") => {
   const esDado =
@@ -11,6 +28,7 @@ export const generarCodigoPrestamo = (prestamo, emisor = "Yo") => {
     String(prestamo.Tipo || "")
       .toLowerCase()
       .includes("preste");
+  const notas = prestamo.Observaciones || "";
   const datos = {
     v: 1,
     idOriginal: prestamo.ID,
@@ -18,7 +36,11 @@ export const generarCodigoPrestamo = (prestamo, emisor = "Yo") => {
     montoTotal: prestamo["Monto Total"] || prestamo.Monto,
     saldoPendiente: prestamo["Saldo Pendiente"] || prestamo.Saldo,
     estado: prestamo.Estado || "Pendiente",
-    observaciones: prestamo.Observaciones || "",
+    // La app original no conoce la moneda: ahí se lee en las observaciones.
+    observaciones: ACLARACION[monedaDe(prestamo)] + notas,
+    notas,
+    moneda: monedaDe(prestamo),
+    uvaInicial: prestamo["UVA inicial"],
     emisorNombre: emisor,
     rolParaReceptor: esDado ? "Recibido (Me prestaron)" : "Dado (Presté)",
     cuotas: Array.isArray(prestamo.Cuotas) ? prestamo.Cuotas : [],
@@ -50,21 +72,26 @@ export const leerCodigoPrestamo = (codigo) => {
 };
 
 export const importarPrestamo = async (datos, nombre) => {
-  const id = `P-IMP-${Date.now().toString().slice(-4)}`;
+  const id = nuevoId("Prestamos").replace("P-", "P-IMP-");
   const persona = nombre || datos.emisorNombre || "Familiar";
   const valores = [
     id,
-    datos.fecha || new Date().toISOString().split("T")[0],
+    datos.fecha || hoyTexto(),
     datos.rolParaReceptor,
     persona,
     "-",
     datos.montoTotal,
     datos.saldoPendiente || datos.montoTotal,
     datos.estado || "Pendiente",
-    `Importado de ${persona}: ${datos.observaciones || ""}`.trim(),
+    `Importado de ${persona}: ${datos.notas ?? datos.observaciones ?? ""}`.trim(),
     JSON.stringify(datos.cuotas || []),
   ];
-  await agregarRegistro("Prestamos", valores, datos.cuotas || []);
+  await agregarRegistro(
+    "Prestamos",
+    valores,
+    datos.cuotas || [],
+    camposDeMoneda(datos.moneda, datos.uvaInicial),
+  );
   return {
     success: true,
     id,

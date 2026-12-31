@@ -12,7 +12,7 @@ Hace falta Node 22 o más nuevo.
 2. Crear `.env` a partir de `.env.example`, con los valores reales. Sin las claves de Firebase la app no arranca.
 3. `npm run dev` para verla en el navegador.
 
-Ojo: con `VITE_SCRIPT_URL` cargada, lo que se registre también en pruebas se envía a la planilla real.
+Ojo: con las claves reales, iniciar sesión en una prueba usa los datos reales de esa cuenta, y con `VITE_SCRIPT_URL` también la planilla real.
 
 ## APK automático
 
@@ -39,30 +39,79 @@ Antes de reemplazar la app real:
 - **Firma:** el APK original se firmó con una clave de debug. Si se compila con otra, Android no deja actualizar encima y hay que desinstalar la app, lo que borra los datos guardados en el celular. Antes, confirmar que estén respaldados.
 - **Inicio de sesión con Google:** la huella SHA-1 de la clave nueva tiene que estar cargada en el proyecto de Firebase.
 
+## Dónde viven los datos
+
+- **Firebase es la fuente principal.** Cada cuenta de Google tiene los suyos en `usuarios/{uid}`, separados por `firestore.rules`.
+- **El celular tiene la copia de trabajo.** Se escribe primero ahí, funciona sin conexión y sube lo pendiente al volver.
+- **La planilla es una copia para consultar.** La app la reemplaza completa cuando está al día con Firebase, y nunca la lee.
+
+Si un registro tiene dos versiones, queda la del último cambio y la otra se guarda en `descartados`, dentro del archivo de respaldo. Lo que falta en Firebase no se borra del celular: se vuelve a subir. Los borrados se guardan marcados con `_borrado`.
+
+## Pasar los datos de la app original
+
+En la app original **no toques "Conectar con Google"** hasta terminar el paso 1: baja lo que haya en la nube encima de lo del celular, y los pagos de cuotas nunca se subían.
+
+1. **Copiar los datos del celular.** Conectalo por USB a la computadora con la depuración USB activada y la app abierta. En Chrome abrí `chrome://inspect/#devices`, tocá "inspect" en Finanzas Familiares y pegá esto en la consola:
+
+   ```js
+   copy(
+     JSON.stringify(
+       Object.fromEntries(
+         Object.entries(localStorage).filter(([clave]) =>
+           clave.startsWith("ff_local_"),
+         ),
+       ),
+     ),
+   );
+   ```
+
+   Pegá el resultado en un archivo `respaldo-original.json`. Guardá una copia fuera del celular y otra en el celular.
+
+2. **Preparar Firebase.** Publicar `firestore.rules` y cargar la huella SHA-1 de la firma con la que se compila.
+3. **Instalar esta versión.** Si Android no deja actualizar encima, hay que desinstalar la original. Recién ahí se borran los datos del celular, así que antes revisá que el archivo del paso 1 abra y tenga tus registros.
+4. **Restaurar.** En Ajustes, "Restaurar respaldo" con ese archivo. Compará los totales con los de antes.
+5. **Conectar la cuenta de Google.** La app une los datos con los de la nube.
+6. **Actualizar la planilla.** Reemplazar el código por `apps-script/Codigo.gs` y, en "Administrar implementaciones", publicar una versión nueva de la misma implementación para conservar la URL. La primera copia guarda antes cada hoja como "(antes de la copia)".
+
 ## Dónde está cada cosa
 
-| Archivo | Qué hace |
-| --- | --- |
-| `src/App.jsx` | Bloqueo, encabezado, pestañas y sincronización cada 15 segundos |
-| `src/components/` | Pantallas: resumen, préstamos, gastos, ingresos, nube y manual |
-| `src/services/datos.js` | Datos en el celular, cola de envíos y planilla |
-| `src/services/firebase.js` | Respaldo en Firestore |
-| `src/services/googleAuth.js` | Inicio de sesión con Google |
-| `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular |
-| `apps-script/Codigo.gs` | Script para la planilla, el que la app ofrece copiar |
+| Archivo                              | Qué hace                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/App.jsx`                        | Bloqueo, encabezado, pestañas, avisos en pantalla y sincronización cada 15 segundos                                             |
+| `src/components/`                    | Pantallas: inicio, préstamos, gastos, ingresos, ajustes y manual. `comunes.jsx` y `ListaMovimientos.jsx` son piezas compartidas |
+| `src/index.css`                      | Colores, tamaños y estilos de todas las pantallas                                                                               |
+| `src/services/datos.js`              | Datos en el celular, respaldo y restauración                                                                                    |
+| `src/utils/fusion.js`                | Reglas para unir los datos del celular con los de Firebase                                                                      |
+| `src/services/movimientos.js`        | Cobrar, pagar y saldar, con la forma de deshacerlo                                                                              |
+| `src/services/avisos.js`             | Notificaciones de cuotas y gastos fijos                                                                                         |
+| `src/services/planes.js`             | Gastos fijos y topes por categoría, que se guardan en la lista `Config`                                                         |
+| `src/services/cotizaciones.js`       | Dólar blue (dolarapi.com) y UVA (argentinadatos.com). Solo se piden si hay un préstamo que los usa                              |
+| `src/utils/moneda.js`                | Préstamos en pesos, en dólares (`Moneda: "USD"`) o ajustados por inflación (`Ajuste: "UVA"`)                                    |
+| `src/services/nube.js`               | Sincronización con Firestore                                                                                                    |
+| `src/services/planilla.js`           | Copia en la planilla                                                                                                            |
+| `src/services/almacen.js`            | Fotos y respaldos internos, en IndexedDB                                                                                        |
+| `src/services/firebase.js`           | Conexión y sesión de Firebase                                                                                                   |
+| `firestore.rules`                    | Quién puede leer y escribir en Firestore                                                                                        |
+| `src/services/googleAuth.js`         | Inicio de sesión con Google                                                                                                     |
+| `src/services/prestamoCompartido.js` | Códigos `FFA-LOAN:` para pasar un préstamo a otro celular                                                                       |
+| `apps-script/Codigo.gs`              | Script para la planilla, el que la app ofrece copiar                                                                            |
 
 ## Corregido respecto del APK original
 
 - Editar un préstamo ya no borra las cuotas pagadas. Si cambian el monto o el plan, las pagadas se conservan y el resto se reparte entre las pendientes.
 - Los vencimientos del 29, 30 y 31 caen el último día de los meses más cortos.
-- Los registros ya no se envían repetidos a la planilla cuando la conexión o el script están lentos.
-- La app manda el ID de gastos e ingresos aparte, y `Codigo.gs` lo pone solo si la hoja tiene columna ID. Funciona con planillas con y sin esa columna. Los montos se guardan como números.
+- Los pagos de cuotas ahora llegan a Firebase. Antes quedaban solo en el celular.
+- Conectar la cuenta de Google une los datos en vez de reemplazar los del celular.
+- La planilla recibe también ediciones y borrados, sin repetidos. Funciona con y sin columna ID.
+- Sin iniciar sesión no se escribe nada en Firestore. Antes iba a una carpeta común.
+- Las fotos de tickets se guardan aparte y en partes, porque no entraban en Firestore.
+- Los préstamos nuevos ya no pueden repetir ID.
 - `Codigo.gs` arma las fórmulas del Resumen también en planillas configuradas en español. Falta probarlo en una planilla real.
+- Los gastos con tarjeta de débito restan del dinero disponible. Antes se contaban como tarjeta de crédito.
+- La fecha por defecto es la del celular. Antes, después de las 21 quedaba la del día siguiente.
+- Marcar un préstamo como saldado puede anotar el dinero cobrado o pagado. Antes ponía el saldo en cero y nada más, y cambiaba la fecha de las cuotas ya pagadas.
 
-## Problemas conocidos, heredados del original
+## Pruebas
 
-1. Las ediciones y los borrados no se envían a la planilla en el momento; solo con "Refrescar" o al recrearla.
-2. "Recrear planilla" manda `recreateAll`, que `Codigo.gs` no maneja: responde bien pero no recrea nada.
-3. Si se carga `VITE_SCRIPT_URL`, toda instalación sin planilla propia escribe en esa.
-4. Sin iniciar sesión, la app intenta guardar en Firestore bajo `usuarios/default_user`, común a todos los que no iniciaron sesión.
-5. Después de las 21 (hora argentina) la fecha por defecto es la del día siguiente, porque se calcula en UTC.
+- `npm test`: cuotas, unión de datos, respaldo, script de la planilla, monedas, gastos fijos y topes.
+- `npm run test:nube`: sincronización y reglas contra el emulador de Firestore. Hace falta Java 11 o más nuevo.

@@ -1,26 +1,92 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import {
-  getUrlScript,
+  Fingerprint,
+  HandCoins,
+  House,
+  Lock,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Settings,
+  Wallet,
+} from "lucide-react";
+import {
   getColaPendiente,
   sincronizarCola,
   refrescarPlanilla,
+  alCambiarDatos,
+  leerRegistros,
+  leerConfig,
 } from "./services/datos";
+import { alCambiarNube, getEstadoNube } from "./services/nube";
+import { programarAvisos } from "./services/avisos";
 import { confirmarConHuella } from "./services/biometria";
 import PanelResumen from "./components/PanelResumen";
 import Prestamos from "./components/Prestamos";
 import Gastos from "./components/Gastos";
 import Ingresos from "./components/Ingresos";
+import FormularioGasto from "./components/FormularioGasto";
 import AjustesNube from "./components/AjustesNube";
+
+const PESTANAS = [
+  ["inicio", "Inicio", House],
+  ["prestamos", "Préstamos", HandCoins],
+  ["ingresos", "Ingresos", Wallet],
+  ["gastos", "Gastos", Receipt],
+];
+
+const DURACION_AVISO = 7000;
 
 function App() {
   const [bloqueada, setBloqueada] = useState(true);
-  const [pestana, setPestana] = useState("prestamos");
+  const [pestana, setPestana] = useState("inicio");
+  const [destino, setDestino] = useState({});
+  const [montosOcultos, setMontosOcultos] = useState(true);
   const [pendientes, setPendientes] = useState(0);
   const [sincronizando, setSincronizando] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
+  const [nube, setNube] = useState(getEstadoNube());
   const [mostrarAjustes, setMostrarAjustes] = useState(false);
   const [refreshKey, setRefreshKey] = useState(Date.now());
+  // null, {} para un gasto nuevo, o un gasto fijo por anotar.
+  const [cargandoGasto, setCargandoGasto] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const temporizadorAviso = useRef(null);
+  // Mensaje breve abajo. Con `deshacer` muestra el botón para volver atrás; sin
+  // texto, saca el que esté.
+  const avisar = (texto, deshacer) => {
+    clearTimeout(temporizadorAviso.current);
+    setAviso(texto ? { texto, deshacer } : null);
+    if (texto) {
+      temporizadorAviso.current = setTimeout(
+        () => setAviso(null),
+        DURACION_AVISO,
+      );
+    }
+  };
+  const deshacer = async () => {
+    const { deshacer: volverAtras } = aviso;
+    avisar(null);
+    try {
+      await volverAtras();
+      avisar("Listo, quedó como antes");
+    } catch (error) {
+      alert("No se pudo deshacer: " + error.message);
+    }
+    refrescar();
+  };
+  // `destino` le dice a Préstamos qué abrir: un préstamo, uno nuevo o un filtro.
+  const irA = (nueva, nuevoDestino = {}) => {
+    setDestino(nuevoDestino);
+    setPestana(nueva);
+    refrescar();
+    window.scrollTo(0, 0);
+  };
+  const bloquear = () => {
+    setMontosOcultos(true);
+    setBloqueada(true);
+  };
   const refrescar = () => {
     setRefreshKey(Date.now());
   };
@@ -51,12 +117,17 @@ function App() {
           temporizador = null;
         }
       } else {
-        temporizador = setTimeout(() => {
-          setBloqueada(true);
-        }, 60000);
+        temporizador = setTimeout(bloquear, 60000);
       }
     });
     actualizarPendientes();
+    const dejarDeEscuchar = [
+      alCambiarDatos(refrescar),
+      alCambiarNube(() => {
+        setNube(getEstadoNube());
+        actualizarPendientes();
+      }),
+    ];
     const alConectar = () => {
       setOnline(true);
       sincronizar();
@@ -73,360 +144,168 @@ function App() {
       }
     }, 15000);
     return () => {
+      dejarDeEscuchar.forEach((dejar) => dejar());
       window.removeEventListener("online", alConectar);
       window.removeEventListener("offline", alDesconectar);
       clearInterval(intervalo);
     };
   }, []);
+  useEffect(() => {
+    Promise.all([
+      leerRegistros("Prestamos"),
+      leerRegistros("Gastos"),
+      leerConfig(),
+    ]).then(
+      (datos) => programarAvisos(...datos),
+      () => {},
+    );
+  }, [refreshKey]);
   if (bloqueada) {
     return (
-      <div
-        style={{
-          maxWidth: "480px",
-          margin: "0 auto",
-          minHeight: "100vh",
-          background: "var(--bg-app)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px",
-          textAlign: "center",
-        }}
-      >
-        <div
-          style={{
-            width: "84px",
-            height: "84px",
-            borderRadius: "50%",
-            background: "rgba(59, 130, 246, 0.15)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: "40px",
-            marginBottom: "20px",
-            boxShadow: "0 0 24px rgba(59, 130, 246, 0.3)",
-          }}
-        >
-          🔐
+      <div className="bloqueo">
+        <div className="bloqueo-icono">
+          <Lock size={34} />
         </div>
-        <h2
-          style={{
-            fontSize: "22px",
-            fontWeight: 800,
-            color: "#fff",
-            letterSpacing: "-0.3px",
-          }}
-        >
-          Finanzas Familiares
-        </h2>
-        <p
-          style={{
-            fontSize: "13.5px",
-            color: "var(--text-muted)",
-            marginTop: "8px",
-            maxWidth: "280px",
-            lineHeight: 1.5,
-          }}
-        >
-          Aplicación bloqueada por privacidad para proteger tus cuentas.
-        </p>
-        <button
-          onClick={desbloquear}
-          style={{
-            marginTop: "32px",
-            width: "100%",
-            maxWidth: "300px",
-            padding: "14px",
-            background: "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
-            color: "#fff",
-            border: "none",
-            borderRadius: "var(--radius-md)",
-            fontWeight: 800,
-            fontSize: "15px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "10px",
-            cursor: "pointer",
-            boxShadow: "0 4px 16px rgba(37, 99, 235, 0.4)",
-          }}
-        >
-          <span
-            style={{
-              fontSize: "20px",
-            }}
-          >
-            👆
-          </span>{" "}
-          Desbloquear con Huella
+        <h1>Finanzas Familiares</h1>
+        <p>La app está bloqueada para proteger tus cuentas.</p>
+        <button className="btn btn-principal" onClick={desbloquear}>
+          <Fingerprint size={20} /> Desbloquear
         </button>
       </div>
     );
-  } else {
-    return (
-      <div
-        style={{
-          maxWidth: "480px",
-          margin: "0 auto",
-          minHeight: "100vh",
-          background: "var(--bg-app)",
-          display: "flex",
-          flexDirection: "column",
-          paddingTop: "calc(var(--sat) + 12px)",
-          paddingBottom: "calc(var(--sab) + 75px)",
-        }}
-      >
-        <header
-          style={{
-            padding: "12px 16px",
-            background: "var(--bg-app)",
-            position: "sticky",
-            top: 0,
-            zIndex: 10,
-            borderBottom: "1px solid var(--border)",
-          }}
+  }
+  const sinNube =
+    !!nube.error || ["reconectar", "otra-cuenta"].includes(nube.modo);
+  const estado = [
+    nube.modo === "celular"
+      ? "Solo en este celular"
+      : sinNube
+        ? "Sin guardar en la nube"
+        : pendientes > 0 || nube.modo === "conectando"
+          ? "Guardando en la nube"
+          : "Todo guardado",
+    !online && "sin internet",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <div className="app">
+      <header className="encabezado">
+        <div>
+          <h1>Finanzas Familiares</h1>
+          <p className={!online || sinNube ? "atencion" : ""}>
+            {sincronizando ? "Sincronizando..." : estado}
+          </p>
+        </div>
+        <button
+          className="btn-icono"
+          onClick={sincronizar}
+          disabled={sincronizando}
+          aria-label="Refrescar y sincronizar"
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <div>
-              <h1
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 800,
-                  color: "#ffffff",
-                  letterSpacing: "-0.3px",
-                }}
-              >
-                📱 Finanzas Familiares
-              </h1>
-              <p
-                style={{
-                  fontSize: "12px",
-                  color: "var(--text-muted)",
-                  marginTop: "2px",
-                }}
-              >
-                {getUrlScript() ? "☁️ Conectado a Sheets" : "💾 Base Local"} •{" "}
-                {online ? "🟢 Online" : "🔴 Offline"}
-              </p>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: "8px",
-                alignItems: "center",
-              }}
-            >
-              {pendientes > 0 && (
-                <button
-                  onClick={sincronizar}
-                  disabled={sincronizando}
-                  style={{
-                    background: "#d97706",
-                    color: "#fff",
-                    border: "none",
-                    padding: "6px 10px",
-                    borderRadius: "var(--radius-sm)",
-                    fontSize: "11px",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                  }}
-                >
-                  🔄 {sincronizando ? "..." : `${pendientes}`}
-                </button>
-              )}
-              <button
-                onClick={sincronizar}
-                disabled={sincronizando}
-                style={{
-                  background: "#0284c7",
-                  color: "#fff",
-                  border: "none",
-                  padding: "8px 10px",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-                title="Refrescar y Sincronizar con la Nube / Sheets"
-              >
-                <span>{sincronizando ? "⏳" : "🔄"}</span>
-                <span
-                  style={{
-                    fontSize: "11px",
-                  }}
-                >
-                  {sincronizando ? "Sincronizando..." : "Refrescar"}
-                </span>
-              </button>
-              <button
-                onClick={() => setBloqueada(true)}
-                style={{
-                  background: "#1e293b",
-                  color: "#93c5fd",
-                  border: "1px solid #334155",
-                  padding: "8px 10px",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "14px",
-                  cursor: "pointer",
-                }}
-                title="Bloquear App ahora"
-              >
-                🔒
-              </button>
-              <button
-                onClick={() => setMostrarAjustes(true)}
-                style={{
-                  background: "#334155",
-                  color: "#fff",
-                  border: "none",
-                  padding: "8px 10px",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "14px",
-                  cursor: "pointer",
-                }}
-                title="Ajustes y Nube"
-              >
-                ⚙️
-              </button>
-            </div>
-          </div>
-        </header>
-        {mostrarAjustes && (
-          <AjustesNube
-            onClose={() => setMostrarAjustes(false)}
-            onSaved={() => {
-              actualizarPendientes();
-              refrescar();
-            }}
+          <RefreshCw size={20} className={sincronizando ? "girando" : ""} />
+        </button>
+        <button
+          className="btn-icono"
+          onClick={bloquear}
+          aria-label="Bloquear la app"
+        >
+          <Lock size={20} />
+        </button>
+        <button
+          className="btn-icono"
+          onClick={() => setMostrarAjustes(true)}
+          aria-label="Ajustes"
+        >
+          <Settings size={20} />
+        </button>
+      </header>
+      {mostrarAjustes && (
+        <AjustesNube
+          onClose={() => setMostrarAjustes(false)}
+          onSaved={() => {
+            actualizarPendientes();
+            refrescar();
+          }}
+        />
+      )}
+      <main>
+        {pestana === "inicio" && (
+          <PanelResumen
+            refreshKey={refreshKey}
+            oculto={montosOcultos}
+            onAlternarPrivacidad={() => setMontosOcultos((previo) => !previo)}
+            onVerPrestamo={(prestamoId) => irA("prestamos", { prestamoId })}
+            onVerPrestamos={(filtro) => irA("prestamos", { filtro })}
+            onAvisosCambiados={refrescar}
+            onAnotarFijo={setCargandoGasto}
+            onDataChanged={refrescar}
+            onNuevoPrestamo={() => irA("prestamos", { nuevo: true })}
           />
         )}
-        <main
-          style={{
-            padding: "16px",
-            flex: 1,
+        {pestana === "prestamos" && (
+          <Prestamos
+            destino={destino}
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onAviso={avisar}
+          />
+        )}
+        {pestana === "ingresos" && (
+          <Ingresos
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onAviso={avisar}
+          />
+        )}
+        {pestana === "gastos" && (
+          <Gastos
+            refreshKey={refreshKey}
+            onDataChanged={refrescar}
+            onAviso={avisar}
+          />
+        )}
+      </main>
+      {aviso ? (
+        <div className="aviso" role="status">
+          <span>{aviso.texto}</span>
+          {aviso.deshacer && <button onClick={deshacer}>Deshacer</button>}
+        </div>
+      ) : (
+        <button className="boton-gasto" onClick={() => setCargandoGasto({})}>
+          <Plus size={22} /> Gasto
+        </button>
+      )}
+      {cargandoGasto && (
+        <FormularioGasto
+          pendiente={cargandoGasto.fijo && cargandoGasto}
+          onClose={() => setCargandoGasto(null)}
+          onGuardado={(tope) => {
+            setCargandoGasto(null);
+            avisar(["Gasto guardado", tope].filter(Boolean).join(". "));
+            refrescar();
           }}
-        >
-          <PanelResumen refreshKey={refreshKey} />
-          {pestana === "prestamos" && <Prestamos onDataChanged={refrescar} />}
-          {pestana === "ingresos" && <Ingresos onDataChanged={refrescar} />}
-          {pestana === "gastos" && <Gastos onDataChanged={refrescar} />}
-        </main>
-        <nav
-          style={{
-            position: "fixed",
-            bottom: 0,
-            left: 0,
-            right: 0,
-            maxWidth: "480px",
-            margin: "0 auto",
-            minHeight: "65px",
-            paddingBottom: "calc(var(--sab) + 4px)",
-            background: "var(--bg-card)",
-            borderTop: "1px solid var(--border)",
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr 1fr",
-            alignItems: "center",
-            zIndex: 50,
+          onOmitido={(deshacer) => {
+            setCargandoGasto(null);
+            avisar("Listo, este mes no se anota", deshacer);
+            refrescar();
           }}
-        >
+        />
+      )}
+      <nav className="pestanas">
+        {PESTANAS.map(([clave, nombre, Icono]) => (
           <button
-            onClick={() => {
-              setPestana("prestamos");
-              refrescar();
-            }}
-            style={{
-              background: "none",
-              border: "none",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "4px",
-              color:
-                pestana === "prestamos"
-                  ? "var(--primary)"
-                  : "var(--text-muted)",
-              fontWeight: 700,
-              fontSize: "11px",
-              cursor: "pointer",
-            }}
+            key={clave}
+            aria-current={pestana === clave ? "page" : undefined}
+            onClick={() => irA(clave)}
           >
-            <span
-              style={{
-                fontSize: "18px",
-              }}
-            >
-              🤝
-            </span>
-            Préstamos
+            <Icono size={22} />
+            {nombre}
           </button>
-          <button
-            onClick={() => {
-              setPestana("ingresos");
-              refrescar();
-            }}
-            style={{
-              background: "none",
-              border: "none",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "4px",
-              color: pestana === "ingresos" ? "#4ade80" : "var(--text-muted)",
-              fontWeight: 700,
-              fontSize: "11px",
-              cursor: "pointer",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "18px",
-              }}
-            >
-              💰
-            </span>
-            Ingresos
-          </button>
-          <button
-            onClick={() => {
-              setPestana("gastos");
-              refrescar();
-            }}
-            style={{
-              background: "none",
-              border: "none",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "4px",
-              color: pestana === "gastos" ? "#f87171" : "var(--text-muted)",
-              fontWeight: 700,
-              fontSize: "11px",
-              cursor: "pointer",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "18px",
-              }}
-            >
-              💸
-            </span>
-            Gastos
-          </button>
-        </nav>
-      </div>
-    );
-  }
+        ))}
+      </nav>
+    </div>
+  );
 }
 
 export default App;

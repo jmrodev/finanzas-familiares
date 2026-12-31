@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Share } from "@capacitor/share";
 import {
-  getUsuarioSesion,
-  setUsuarioSesion,
-  subirTodoAFirestore,
-  descargarDeFirestore,
-} from "../services/firebase";
+  BookOpen,
+  Check,
+  CircleCheck,
+  Copy,
+  LogOut,
+  Share2,
+  Unlink,
+} from "lucide-react";
+import { Share } from "@capacitor/share";
+import { getUsuarioSesion, setUsuarioSesion } from "../services/firebase";
 import { getUrlScript, setUrlScript, recrearPlanilla } from "../services/datos";
 import {
   estaSincronizado,
@@ -13,6 +17,9 @@ import {
   iniciarSesionGoogle,
   cerrarSesionGoogle,
 } from "../services/googleAuth";
+import { Campo, Hoja } from "./comunes";
+import { AjusteAvisos } from "./PreguntaAvisos";
+import RespaldoDatos from "./RespaldoDatos";
 import ManualUsuario from "./ManualUsuario";
 import codigoAppsScript from "../../apps-script/Codigo.gs?raw";
 
@@ -32,13 +39,11 @@ const AjustesNube = ({ onClose, onSaved }) => {
       setUsuario(nuevoUsuario);
       setUsuarioSesion(nuevoUsuario);
       setSincronizado(true);
-      await descargarDeFirestore();
-      await subirTodoAFirestore();
       if (onSaved) {
         onSaved();
       }
       alert(
-        `¡Bienvenido ${nuevoUsuario.displayName}! Conectado a Google Cloud y sincronizado.`,
+        `¡Bienvenido ${nuevoUsuario.displayName}! Tus datos se están uniendo con los de la nube.`,
       );
     } catch (v) {
       console.error("Error login Google:", v);
@@ -75,16 +80,16 @@ const AjustesNube = ({ onClose, onSaved }) => {
     if (
       window.confirm(`¡Planilla vinculada con éxito!
 
-¿Querés recrear ahora tu planilla de Google Sheets con todos tus préstamos, gastos e ingresos de la App?`)
+¿Querés copiar ahora todos tus préstamos, gastos e ingresos a la planilla? Reemplaza lo que hay en esas hojas; el script guarda antes una copia.`)
     ) {
       setRecreando(true);
       try {
         const resultado = await recrearPlanilla();
         alert(
-          `¡Listo! Se recreó tu Google Sheet con ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
+          `¡Listo! Se copiaron a tu planilla ${resultado.totalPrestamos} préstamos, ${resultado.totalGastos} gastos y ${resultado.totalIngresos} ingresos.`,
         );
       } catch (v) {
-        alert("Error recreando Google Sheet: " + v.message);
+        alert("No se pudo copiar a la planilla: " + v.message);
       } finally {
         setRecreando(false);
       }
@@ -142,170 +147,37 @@ Listo!`;
       window.open(I, "_blank");
     }
   };
+  const desconectarPlanilla = () => {
+    setUrl("");
+    setUrlScript("");
+    alert("Planilla de Google Sheets desconectada.");
+    if (onSaved) {
+      onSaved();
+    }
+  };
   return (
-    <div className="modal-overlay">
-      <div
-        className="bottom-sheet"
-        style={{
-          maxWidth: "440px",
-          textAlign: "center",
-          maxHeight: "90vh",
-          overflowY: "auto",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: "14px",
-          }}
-        >
-          <h3
-            style={{
-              fontSize: "18px",
-              fontWeight: 800,
-            }}
-          >
-            ☁️ Nube y Respaldo
-          </h3>
-          <button
-            onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--text-muted)",
-              fontSize: "20px",
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-        <div
-          style={{
-            background: "rgba(255,255,255,0.05)",
-            padding: "14px",
-            borderRadius: "var(--radius-md)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            textAlign: "center",
-            marginBottom: "16px",
-          }}
-        >
-          <div
-            style={{
-              fontSize: "11px",
-              color: "#38bdf8",
-              fontWeight: 800,
-              textTransform: "uppercase",
-              letterSpacing: "0.5px",
-              marginBottom: "6px",
-            }}
-          >
-            Opción 1 • Nube Automática (Recomendada)
-          </div>
+    <>
+      <Hoja titulo="Ajustes" onClose={onClose}>
+        <section className="ajuste">
+          <h3>Tus datos</h3>
           {sincronizado ? (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-                alignItems: "center",
-              }}
-            >
-              <div
-                style={{
-                  width: "48px",
-                  height: "48px",
-                  borderRadius: "50%",
-                  background: "rgba(34, 197, 94, 0.15)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "24px",
-                }}
-              >
-                ✅
-              </div>
-              <div>
-                <h4
-                  style={{
-                    fontSize: "15px",
-                    fontWeight: 800,
-                    color: "#4ade80",
-                  }}
-                >
-                  Respaldo Automático Activo
-                </h4>
-                <p
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--text-muted)",
-                    marginTop: "2px",
-                  }}
-                >
-                  {usuario?.displayName
-                    ? `👤 ${usuario.displayName}`
-                    : usuario?.email || "Cuenta de Google Conectada"}
-                </p>
-                <p
-                  style={{
-                    fontSize: "11px",
-                    color: "#93c5fd",
-                    marginTop: "2px",
-                  }}
-                >
-                  Tus préstamos, ingresos y gastos se guardan en la nube en
-                  tiempo real.
-                </p>
-              </div>
-              <button
-                onClick={desconectarGoogle}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#f87171",
-                  fontSize: "11.5px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  marginTop: "4px",
-                }}
-              >
-                Cerrar Sesión
-              </button>
-            </div>
-          ) : (
-            <div>
-              <p
-                style={{
-                  fontSize: "12px",
-                  color: "var(--text-muted)",
-                  marginBottom: "10px",
-                  lineHeight: 1.4,
-                }}
-              >
-                Guardá todo automáticamente en la nube de Google con 1 solo
-                toque.
+            <>
+              <p className="ajuste-estado">
+                <CircleCheck size={18} />
+                {usuario?.displayName ||
+                  usuario?.email ||
+                  "Cuenta de Google conectada"}
               </p>
+              <button className="btn" onClick={desconectarGoogle}>
+                <LogOut size={16} /> Cerrar sesión
+              </button>
+            </>
+          ) : (
+            <>
               <button
+                className="btn btn-google btn-grande"
                 onClick={conectarGoogle}
                 disabled={conectando}
-                style={{
-                  width: "100%",
-                  padding: "12px",
-                  background: "#ffffff",
-                  color: "#1f2937",
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  fontWeight: 800,
-                  fontSize: "13.5px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                  cursor: "pointer",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
-                }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24">
                   <path
@@ -325,301 +197,105 @@ Listo!`;
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                {conectando ? "Conectando..." : "Conectar con Google (1 Toque)"}
+                {conectando ? "Conectando..." : "Conectar con Google"}
               </button>
-            </div>
+            </>
           )}
-        </div>
-        <div
-          style={{
-            background: "rgba(255,255,255,0.03)",
-            padding: "14px",
-            borderRadius: "var(--radius-md)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            textAlign: "left",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
+          <RespaldoDatos />
+        </section>
+
+        <AjusteAvisos onCambio={() => onSaved?.()} />
+
+        <section className="ajuste">
+          <h3>Copia en Google Sheets</h3>
+          <p className="nota">
+            {urlScript
+              ? "La planilla es una copia para consultar: lo que cambies ahí no vuelve a la app."
+              : "Opcional: una copia para consultar en una planilla tuya."}
+          </p>
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={mostrarGuia}
+            onClick={() => setMostrarGuia(!mostrarGuia)}
           >
-            <div>
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "#a855f7",
-                  fontWeight: 800,
-                  textTransform: "uppercase",
-                }}
-              >
-                Opción 2 • Planilla Google Sheets (Excel)
-              </div>
-              <div
-                style={{
-                  fontSize: "12px",
-                  color: "var(--text-muted)",
-                  marginTop: "2px",
-                }}
-              >
-                {urlScript ? "🟢 Conectado a Planilla" : "⚪ Sin conectar"}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMostrarGuia(!mostrarGuia)}
-              style={{
-                background: "none",
-                border: "none",
-                color: "#38bdf8",
-                fontSize: "12px",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              {mostrarGuia ? "Ocultar Guía ▲" : "Ver Guía y Pasos ▼"}
-            </button>
-          </div>
+            {mostrarGuia ? "Ocultar pasos" : "Ver pasos y configurar"}
+          </button>
           {mostrarGuia && (
-            <div
-              style={{
-                marginTop: "12px",
-                paddingTop: "10px",
-                borderTop: "1px dashed rgba(255,255,255,0.1)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-              }}
-            >
+            <div className="formulario">
+              <ol className="guia">
+                <li>
+                  Creá una planilla en{" "}
+                  <a href="https://sheets.new" target="_blank" rel="noreferrer">
+                    sheets.new
+                  </a>
+                  .
+                </li>
+                <li>
+                  Abrí <b>{"Extensiones > Apps Script"}</b>.
+                </li>
+                <li>
+                  Pegá el código y tocá{" "}
+                  <b>{"Implementar > Nueva implementación > Aplicación web"}</b>
+                  .
+                </li>
+                <li>Copiá la URL que te da Google y pegala acá abajo.</li>
+              </ol>
+              <button type="button" className="btn" onClick={copiarCodigo}>
+                {copiado ? <Check size={16} /> : <Copy size={16} />}
+                {copiado ? "Código copiado" : "Copiar código"}
+              </button>
               <button
                 type="button"
+                className="btn"
                 onClick={compartirInstrucciones}
-                style={{
-                  width: "100%",
-                  padding: "11px",
-                  background:
-                    "linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%)",
-                  color: "#ffffff",
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  fontWeight: 800,
-                  fontSize: "12.5px",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                  boxShadow: "0 3px 10px rgba(124, 58, 237, 0.3)",
-                }}
               >
-                <span>✉️</span> Mandarme Instrucciones por Mail / WhatsApp
+                <Share2 size={16} /> Mandarme los pasos
               </button>
-              <div
-                style={{
-                  fontSize: "11.5px",
-                  color: "#e2e8f0",
-                  lineHeight: 1.5,
-                  marginTop: "4px",
-                }}
-              >
-                <b>Pasos rápidos:</b>
-                <ol
-                  style={{
-                    paddingLeft: "16px",
-                    margin: "6px 0",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "4px",
-                  }}
-                >
-                  <li>
-                    Creá una planilla en{" "}
-                    <a
-                      href="https://sheets.new"
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        color: "#38bdf8",
-                      }}
-                    >
-                      sheets.new
-                    </a>
-                  </li>
-                  <li>
-                    Abrí <b>{"Extensiones > Apps Script"}</b>.
-                  </li>
-                  <li>
-                    Pegá el código de abajo y tocá{" "}
-                    <b>
-                      {"Implementar > Nueva implementación > Aplicación Web"}
-                    </b>
-                    .
-                  </li>
-                  <li>Copiá la URL que te da Google y pegala acá abajo.</li>
-                </ol>
-              </div>
+              <Campo etiqueta="URL de Apps Script (termina en /exec)">
+                <input
+                  type="url"
+                  placeholder="https://script.google.com/..."
+                  value={urlScript}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+              </Campo>
               <button
                 type="button"
-                onClick={copiarCodigo}
-                style={{
-                  padding: "9px",
-                  background: copiado ? "#16a34a" : "#475569",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  fontWeight: 700,
-                  fontSize: "11.5px",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "6px",
-                }}
+                className="btn btn-principal"
+                onClick={guardarUrl}
+                disabled={recreando}
               >
-                <span>📋</span>{" "}
-                {copiado
-                  ? "¡Código Copiado al Portapapeles!"
-                  : "Copiar Código de Apps Script"}
+                {recreando ? "Enviando datos..." : "Guardar planilla"}
               </button>
-              <div
-                style={{
-                  marginTop: "4px",
-                }}
-              >
-                <label
-                  style={{
-                    display: "block",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    color: "var(--text-muted)",
-                    marginBottom: "4px",
-                  }}
+              {urlScript && (
+                <button
+                  type="button"
+                  className="btn btn-peligro"
+                  onClick={desconectarPlanilla}
                 >
-                  Pegá la URL de tu Google Apps Script (/exec):
-                </label>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "6px",
-                  }}
-                >
-                  <input
-                    type="text"
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    value={urlScript}
-                    onChange={(e) => setUrl(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "8px",
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "11.5px",
-                      background: "var(--bg-app)",
-                      color: "#fff",
-                      border: "1px solid var(--border)",
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={guardarUrl}
-                    style={{
-                      padding: "8px 12px",
-                      background: "#38bdf8",
-                      color: "#0f172a",
-                      border: "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontWeight: 800,
-                      fontSize: "11.5px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Guardar
-                  </button>
-                </div>
-                {urlScript && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUrl("");
-                      setUrlScript("");
-                      alert("Planilla de Google Sheets desconectada.");
-                      if (onSaved) {
-                        onSaved();
-                      }
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#f87171",
-                      fontSize: "11.5px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      marginTop: "6px",
-                      textAlign: "left",
-                      padding: 0,
-                    }}
-                  >
-                    🗑️ Desconectar Planilla de Sheets
-                  </button>
-                )}
-              </div>
+                  <Unlink size={16} /> Desconectar planilla
+                </button>
+              )}
             </div>
           )}
-        </div>
-        <div
-          style={{
-            marginTop: "16px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-          }}
-        >
+        </section>
+
+        <section className="ajuste">
+          <h3>Ayuda</h3>
           <button
             type="button"
+            className="btn"
             onClick={() => setMostrarManual(true)}
-            style={{
-              width: "100%",
-              padding: "11px",
-              background: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)",
-              color: "#fff",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              fontWeight: 800,
-              fontSize: "13px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-              cursor: "pointer",
-              boxShadow: "0 2px 8px rgba(2, 132, 199, 0.3)",
-            }}
           >
-            <span>📖</span> Ver Manual Completo de Usuario
+            <BookOpen size={16} /> Ver el manual
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              width: "100%",
-              padding: "10px",
-              background: "#334155",
-              color: "#fff",
-              border: "none",
-              borderRadius: "var(--radius-sm)",
-              fontWeight: 700,
-              fontSize: "13px",
-              cursor: "pointer",
-            }}
-          >
-            Listo / Cerrar
-          </button>
-        </div>
-        {mostrarManual && (
-          <ManualUsuario onClose={() => setMostrarManual(false)} />
-        )}
-      </div>
-    </div>
+        </section>
+      </Hoja>
+      {mostrarManual && (
+        <ManualUsuario onClose={() => setMostrarManual(false)} />
+      )}
+    </>
   );
 };
 
